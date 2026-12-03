@@ -539,10 +539,9 @@ pub fn sort(ix: &Index, ids: &mut Vec<u32>, o: Order, cache: &mut Cache) {
         tail.par_sort_unstable_by(|a, b| by_name(ix, *a, *b));
         let head = std::mem::take(ids);
         ids.reserve(head.len() + tail.len());
-        let mut t = tail.into_iter().peekable();
         // Find each tail entry's place by binary search and copy the runs between.
         let mut from = 0;
-        while let Some(x) = t.next() {
+        for x in tail {
             let k = from + head[from..].partition_point(|&h| by_name(ix, h, x).is_lt());
             ids.extend_from_slice(&head[from..k]);
             ids.push(x);

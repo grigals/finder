@@ -14,9 +14,12 @@ struct Job {
     real: bool,
 }
 
+/// A name, and the icon that was found for it.
+type Ready = (String, Option<shell::Icon>);
+
 pub struct Icons {
     map: HashMap<String, Option<TextureHandle>>,
-    ready: Arc<Mutex<Vec<(String, Option<shell::Icon>)>>>,
+    ready: Arc<Mutex<Vec<Ready>>>,
     tx: Sender<Job>,
     types: HashMap<String, String>,
 }

@@ -262,7 +262,7 @@ pub fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -429,7 +429,7 @@ pub fn delete(paths: Vec<String>, forever: bool) {
         from.push(0);
         unsafe {
             let mut op: SHFILEOPSTRUCTW = std::mem::zeroed();
-            op.wFunc = FO_DELETE as u32;
+            op.wFunc = FO_DELETE;
             op.pFrom = from.as_ptr();
             op.fFlags = if forever {
                 0

@@ -105,9 +105,9 @@ pub fn app_icon(item: &str, side: i32) -> Option<Icon> {
     // Icons are kept with their colours as they are, not multiplied by how opaque they are.
     for p in i.rgba.chunks_mut(4) {
         let a = p[3] as u32;
-        if a > 0 {
-            for c in &mut p[..3] {
-                *c = (*c as u32 * 255 / a).min(255) as u8;
+        for c in &mut p[..3] {
+            if let Some(v) = (*c as u32 * 255).checked_div(a) {
+                *c = v.min(255) as u8;
             }
         }
     }

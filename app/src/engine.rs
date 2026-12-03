@@ -1103,7 +1103,7 @@ mod tests {
             v
         };
         let want = scan(
-            &[root.clone()],
+            std::slice::from_ref(&root),
             &Rules::default(),
             false,
             &AtomicUsize::new(0),

@@ -257,7 +257,7 @@ pub fn identity(path: &str) -> Option<((u32, u64), u32)> {
         }
         let h = Handle(h);
         let mut i: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
-        (GetFileInformationByHandle(h.0, &mut i) != 0).then(|| {
+        (GetFileInformationByHandle(h.0, &mut i) != 0).then_some({
             (
                 (
                     i.dwVolumeSerialNumber,

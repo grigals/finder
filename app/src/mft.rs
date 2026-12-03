@@ -166,7 +166,10 @@ fn parse_record(rec: &[u8], number: u32, out: &mut Parsed) -> Option<()> {
                         if let Some(nb) = v.get(0x42..0x42 + n * 2) {
                             let off = out.text.len() as u32;
                             out.text.extend(
-                                nb.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])),
+                                nb.as_chunks::<2>()
+                                    .0
+                                    .iter()
+                                    .map(|c| u16::from_le_bytes([c[0], c[1]])),
                             );
                             out.names.push((p.rec, parent, off, n as u32));
                         }
@@ -211,7 +214,12 @@ pub fn scan(root: &str, tokens: &AtomicU32, found: &AtomicUsize) -> Option<Vec<C
     let cluster = vd.BytesPerCluster as u64;
     let rec = vd.BytesPerFileRecordSegment as usize;
     let sector = vd.BytesPerSector as usize;
-    if cluster == 0 || cluster > READ || rec < 512 || sector < 512 || READ % rec as u64 != 0 {
+    if cluster == 0
+        || cluster > READ
+        || rec < 512
+        || sector < 512
+        || !READ.is_multiple_of(rec as u64)
+    {
         return None;
     }
     let mut first = vec![0u8; rec.max(cluster as usize)];

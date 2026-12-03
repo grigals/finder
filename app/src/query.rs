@@ -365,8 +365,7 @@ impl<'a> Parser<'a> {
     }
     fn term(&mut self, mut o: Opts, mut place: Place) -> Node {
         let mut and: Vec<Node> = vec![];
-        loop {
-            let Some(p) = self.prefix() else { break };
+        while let Some(p) = self.prefix() {
             let key = p.to_ascii_lowercase();
             let start = self.i;
             self.i += p.len() + 1;

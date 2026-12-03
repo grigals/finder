@@ -299,10 +299,9 @@ impl App {
                     crate::crash::dir().is_some_and(|d| d.exists()),
                     "Open Crash Reports",
                     "",
-                ) {
-                    if let Some(d) = crate::crash::dir() {
-                        shell::explore(&d.to_string_lossy());
-                    }
+                ) && let Some(d) = crate::crash::dir()
+                {
+                    shell::explore(&d.to_string_lossy());
                 }
                 if item(ui, true, "Check for Updates", "") {
                     let c = ctx.clone();

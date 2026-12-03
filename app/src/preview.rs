@@ -117,7 +117,7 @@ impl Preview {
                     ui.available_size(),
                     t.resolution_vec2() / ui.pixels_per_point(),
                 );
-                let k = (room.x / s.x).min(room.y / s.y).min(1.0).max(0.01);
+                let k = (room.x / s.x).min(room.y / s.y).clamp(0.01, 1.0);
                 ui.vertical_centered(|ui| {
                     ui.add(egui::Image::new(t).fit_to_exact_size(vec2(s.x * k, s.y * k)))
                 });
