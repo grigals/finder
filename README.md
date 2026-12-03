@@ -11,7 +11,8 @@ and not affiliated with voidtools.
 - Searches names and paths as you type, across all fixed drives or chosen folders
 - Filters, wildcards, regex, sizes, dates, duplicates and file contents
 - Glance, a quick search over any program, on a hotkey of your choice
-- Glass windows on Windows 11, as see-through as you like, in light and dark
+- Glass windows on Windows 11, as see-through as you like, in light and dark, with a colour of your choice
+- A list of categories and bookmarks at the side, which collapses to symbols; compact rows and text size
 - Keeps the index up to date while it runs, and catches up quickly at the next start (NTFS change journal)
 - Picks up USB drives when they are plugged in, and lets go of them when you eject them
 - Finds duplicate files in chosen folders, and moves the ones you select to the Recycle Bin (`Ctrl+Shift+D`)
@@ -60,6 +61,16 @@ a path containing `program`:
 | `dupecontent:` | files with the same contents (slow) |
 
 `F1` lists everything.
+
+## Duplicates
+
+Files with the same contents, in the folders you choose. One copy always stays.
+
+![Duplicates found in a folder of photos](docs/screenshots/duplicates.png)
+
+## Options
+
+![The Appearance page in dark](docs/screenshots/options.png)
 
 ## Speed
 

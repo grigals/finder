@@ -2,14 +2,12 @@
 use super::{Act, App, FILTERS, Tab, title};
 use crate::index::{ATTR_HIDDEN, Index};
 use crate::search::SortKey;
-use crate::settings::Settings;
+use crate::settings::{Column, Settings, TEXT_SIZE, TEXT_SIZES};
 use crate::shell;
-use crate::ui::{
-    accent, bar, highlight, icon_button, icon_font, opacity, paint_button, shade, symbol,
-};
+use crate::theme::{self, alpha, bold, pal};
+use crate::ui::{bar, highlight, icon_button, icon_font, paint_button, shade, symbol};
 use eframe::egui::{
-    self, Align, Align2, Color32, FontFamily, FontId, Modifiers, Pos2, Rect, Sense, Vec2, pos2,
-    vec2,
+    self, Align, Align2, Color32, FontId, Modifiers, Pos2, Rect, Sense, Vec2, pos2, vec2,
 };
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use std::sync::atomic::Ordering::Relaxed;
@@ -20,32 +18,37 @@ const BAR: f32 = 14.0;
 /// Between a column's edge and what it shows.
 const PAD: f32 = 12.0;
 
-/// One of a few things to choose between.
-fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
-    let dark = ui.visuals().dark_mode;
-    let color = match (on, dark) {
-        (true, true) => Color32::BLACK,
-        (true, false) => Color32::WHITE,
-        _ => ui.visuals().text_color(),
+/// Smaller and larger, laid out from the right; the number puts the usual size back.
+pub(super) fn text_size(ui: &mut egui::Ui, n: &mut u8) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let was = *n;
+    let mut step = |ui: &mut egui::Ui, t: &str, tip: &str, to: u8| {
+        let on = TEXT_SIZES.contains(&to);
+        let b = egui::Button::new(t).min_size(Vec2::splat(30.0));
+        if ui.add_enabled(on, b).on_hover_text(tip).clicked() {
+            *n = to;
+        }
     };
-    let g = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), FontId::proportional(13.0), color);
-    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(24.0, 10.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
-    let round = r.height() / 2.0;
-    if on {
-        ui.painter().rect_filled(r, round, accent(ui));
-    } else {
-        let a = if resp.hovered() || resp.has_focus() {
-            22
-        } else {
-            12
-        };
-        ui.painter().rect_filled(r, round, shade(ui, a));
+    step(ui, "+", "Larger text", was + 1);
+    step(ui, &was.to_string(), "Back to the usual size", TEXT_SIZE);
+    step(ui, "\u{2212}", "Smaller text", was - 1);
+}
+
+/// How wide to show each column: the paths, then the names, give way where not everything fits.
+fn widths(columns: &[Column], room: f32) -> Vec<f32> {
+    let mut v: Vec<f32> = columns.iter().map(|c| c.width).collect();
+    let shown = |k: usize| k == 0 || columns[k].shown;
+    let total: f32 = (0..v.len()).filter(|&k| shown(k)).map(|k| v[k]).sum();
+    let mut over = total - room;
+    for (key, least) in [(SortKey::Path, 160.0f32), (SortKey::Name, 200.0)] {
+        let at = (0..v.len()).find(|&k| columns[k].key == key && shown(k));
+        if let Some(k) = at.filter(|_| over > 0.0) {
+            let give = (v[k] - least).clamp(0.0, over);
+            v[k] -= give;
+            over -= give;
+        }
     }
-    ui.painter().galley(r.center() - g.size() / 2.0, g, color);
-    resp
+    v
 }
 
 struct Look {
@@ -54,30 +57,32 @@ struct Look {
     text: Color32,
     soft: Color32,
     weak: Color32,
+    mark: Color32,
 }
 
 impl App {
-    pub(super) fn search_row(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn search_row(&mut self, ui: &mut egui::Ui, beside: bool) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            self.menu(ui);
-            let width = (ui.available_width() - 80.0).max(60.0);
-            let (pill, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+            let buttons = if beside { 3.0 } else { 4.0 };
+            let width = (ui.available_width() - 38.0 * buttons).max(60.0);
+            let (pill, _) = ui.allocate_exact_size(vec2(width, 38.0), Sense::hover());
             self.search_box(ui, pill);
+            self.view(ui);
             if icon_button(ui, symbol::PREVIEW, "Preview (Alt+P)", self.s.preview).clicked() {
                 self.s.preview = !self.s.preview;
             }
-            if icon_button(ui, symbol::SETTINGS, "Options (Ctrl+P)", false).clicked() {
+            if !beside && icon_button(ui, symbol::SETTINGS, "Options (Ctrl+P)", false).clicked() {
                 self.open_options(Tab::General);
             }
+            self.menu(ui);
         });
-        if self.s.filter_bar {
+        if self.s.filter_bar && !beside {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                ui.add_space(4.0);
                 for (k, f) in FILTERS.iter().enumerate() {
-                    if chip(ui, f.0, self.s.filter == k).clicked() {
+                    if theme::chip(ui, f.0, self.s.filter == k) {
                         self.s.filter = k;
                     }
                 }
@@ -85,8 +90,35 @@ impl App {
         }
     }
 
+    /// How results are shown.
+    fn view(&mut self, ui: &mut egui::Ui) {
+        let button = icon_button(ui, symbol::VIEW, "View", false);
+        if std::mem::take(&mut self.open_view) {
+            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
+        }
+        egui::Popup::menu(&button)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(250.0);
+                row(ui, "Compact rows", |ui| {
+                    theme::toggle(ui, &mut self.s.compact, "Compact rows");
+                });
+                row(ui, "Striped rows", |ui| {
+                    theme::toggle(ui, &mut self.s.stripes, "Striped rows");
+                });
+                row(ui, "Text size", |ui| text_size(ui, &mut self.s.text_size));
+                fn row(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(38.0);
+                        ui.add_space(6.0);
+                        ui.label(name);
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), add);
+                    });
+                }
+            });
+    }
+
     fn search_box(&mut self, ui: &mut egui::Ui, pill: Rect) {
-        let dark = ui.visuals().dark_mode;
         let o = self.s.opts;
         let flags: Vec<(usize, &str, &str)> = [
             (o.case, "Aa", "Match Case"),
@@ -100,21 +132,15 @@ impl App {
         .filter(|(_, f)| f.0)
         .map(|(k, f)| (k, f.1, f.2))
         .collect();
-        let fill = if dark {
-            Color32::from_black_alpha(90)
-        } else {
-            Color32::from_white_alpha(230)
-        };
-        ui.painter().rect_filled(pill, 8.0, fill);
-        ui.painter().text(
-            pos2(pill.left() + 18.0, pill.center().y),
-            Align2::CENTER_CENTER,
-            symbol::SEARCH,
-            icon_font(14.0),
-            ui.visuals().weak_text_color(),
-        );
+        let p = pal(ui);
+        let id = ui.scope_id().with("search box");
+        let focused = ui.memory(|m| m.has_focus(id));
+        theme::well(ui, pill, focused);
+        let tint = if focused { p.accent } else { p.faint };
+        let at = pos2(pill.left() + 20.0, pill.center().y);
+        theme::icon_at(ui, at, symbol::SEARCH, 14.0, tint);
         let inner = Rect::from_min_max(
-            pos2(pill.left() + 36.0, pill.top()),
+            pos2(pill.left() + 38.0, pill.top()),
             pos2(pill.right() - 4.0, pill.bottom()),
         );
         let mut inside = ui.new_child(
@@ -128,6 +154,7 @@ impl App {
             - flags.len() as f32 * 36.0
             - if self.text.is_empty() { 4.0 } else { 36.0 };
         let edit = egui::TextEdit::singleline(&mut self.text)
+            .id(id)
             .hint_text("Search files and folders by name")
             .desired_width(width.max(40.0))
             .frame(egui::Frame::NONE)
@@ -135,7 +162,6 @@ impl App {
             .margin(egui::Margin::symmetric(0, 4))
             .font(FontId::proportional(15.0));
         let mut out = edit.show(ui_);
-        let focused = out.response.has_focus();
         if self.focus_search {
             self.focus_search = false;
             self.list_focus = false;
@@ -185,15 +211,6 @@ impl App {
                 .unwrap() = false;
             }
         }
-        let edge = shade(ui, if dark { 30 } else { 34 });
-        ui.painter()
-            .rect_stroke(pill, 8.0, (1.0, edge), egui::StrokeKind::Inside);
-        if focused {
-            // The line below, as in Windows' own boxes.
-            let under = pill.x_range().shrink(6.0);
-            ui.painter()
-                .hline(under, pill.bottom() - 1.0, (2.0, accent(ui)));
-        }
     }
 
     pub(super) fn status(&mut self, ui: &mut egui::Ui) {
@@ -209,7 +226,7 @@ impl App {
                 self.notice = None;
             }
             if let Some(err) = self.res.as_ref().and_then(|r| r.error.clone()) {
-                ui.colored_label(Color32::from_rgb(200, 60, 40), err);
+                ui.colored_label(pal(ui).danger, err);
                 return;
             }
             let found = shell::thousands(self.e.found.load(Relaxed) as u64);
@@ -220,6 +237,8 @@ impl App {
                 return;
             }
             let n = self.count();
+            ui.style_mut().override_font_id = Some(FontId::proportional(12.5));
+            ui.visuals_mut().override_text_color = Some(pal(ui).dim);
             ui.label(if n == 1 {
                 "1 object".to_string()
             } else {
@@ -263,9 +282,9 @@ impl App {
     pub(super) fn hint(&mut self, ui: &mut egui::Ui) {
         if let Some(v) = self.news.clone() {
             egui::Frame::new()
-                .fill(shade(ui, 10))
-                .corner_radius(8.0)
-                .inner_margin(egui::Margin::symmetric(8, 4))
+                .fill(pal(ui).soft())
+                .corner_radius(10.0)
+                .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(format!("Swiftfind {v} is available."));
@@ -285,7 +304,7 @@ impl App {
             return;
         }
         let ctx = ui.ctx().clone();
-        egui::Frame::new().fill(shade(ui, 10)).corner_radius(8.0).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+        egui::Frame::new().fill(pal(ui).soft()).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("Indexing took {} seconds. As administrator, NTFS drives are indexed much faster.", took.as_secs()));
                 if ui.button("Restart as administrator").clicked() {
@@ -302,37 +321,23 @@ impl App {
         let card = ui.available_rect_before_wrap();
         ui.allocate_rect(card, Sense::hover());
         let full = card.shrink(1.0);
-        let row_h = if self.s.compact { 22.0 } else { 30.0 };
-        let dark = ui.visuals().dark_mode;
-        let (glass, see) = (self.is_glass(), self.s.clear);
-        let clear = |c: Color32| {
-            if glass {
-                c.gamma_multiply(opacity(if dark { 0.35 } else { 0.5 }, see))
-            } else {
-                c
-            }
-        };
-        let back = clear(if dark {
-            Color32::from_gray(25)
-        } else {
-            Color32::WHITE
-        });
-        let line = if dark {
-            Color32::from_gray(60)
-        } else {
-            Color32::from_gray(224)
-        };
+        let size = self.s.text_size as f32;
+        let row_h = size + if self.s.compact { 10.0 } else { 20.0 };
+        let p = pal(ui);
+        let line = p.line;
         let look = Look {
-            font: FontId::proportional(13.0),
-            bold: FontId::new(13.0, FontFamily::Name("bold".into())),
-            text: ui.visuals().text_color(),
-            soft: ui.visuals().text_color().gamma_multiply(0.85),
-            weak: ui.visuals().weak_text_color(),
+            font: FontId::proportional(size),
+            bold: bold(size),
+            text: p.text,
+            soft: p.dim,
+            weak: p.faint,
+            mark: p.accent_text(),
         };
         let cols: Vec<usize> = (0..self.s.columns.len())
             .filter(|&k| k == 0 || self.s.columns[k].shown)
             .collect();
-        let total: f32 = cols.iter().map(|&k| self.s.columns[k].width).sum();
+        self.widths = widths(&self.s.columns, full.width() - BAR);
+        let total: f32 = cols.iter().map(|&k| self.widths[k]).sum();
         let n = self.count();
         let hbar = total > full.width() - BAR;
         let body = Rect::from_min_max(
@@ -348,16 +353,12 @@ impl App {
 
         // ---- column headings ----
         let head = Rect::from_min_size(full.min, vec2(full.width(), HEAD));
-        ui.painter().rect_filled(card, 8.0, back);
-        let edge = shade(ui, if dark { 20 } else { 22 });
-        ui.painter()
-            .rect_stroke(card, 8.0, (1.0, edge), egui::StrokeKind::Inside);
         ui.painter()
             .hline(head.x_range(), head.bottom() - 0.5, (1.0, line));
         let hp = ui.painter().with_clip_rect(head);
         let mut x = full.left() - self.left;
         for &k in &cols {
-            let (w, key) = (self.s.columns[k].width, self.s.columns[k].key);
+            let (w, key) = (self.widths[k], self.s.columns[k].key);
             let cell = Rect::from_min_size(pos2(x, head.top()), vec2(w, HEAD));
             x += w;
             if cell.right() < head.left() - 4.0 || cell.left() > head.right() {
@@ -369,7 +370,7 @@ impl App {
                 Sense::click(),
             );
             if r.hovered() {
-                hp.rect_filled(cell.shrink2(vec2(3.0, 4.0)), 5.0, shade(ui, 14));
+                hp.rect_filled(cell.shrink2(vec2(3.0, 4.0)), 7.0, p.card_hover);
             }
             if r.clicked() {
                 self.sort_by(key);
@@ -593,9 +594,6 @@ impl App {
             resp.hover_pos().and_then(row_at)
         };
         let bp = ui.painter().with_clip_rect(body);
-        let mark = accent(ui);
-        let sel_fill = mark.gamma_multiply(if dark { 0.22 } else { 0.14 });
-        let hover_fill = shade(ui, 10);
         let pointer_at = resp.hover_pos().filter(|_| hover.is_some());
         let mut cut_off = None;
         let engine = self.e.clone();
@@ -608,18 +606,15 @@ impl App {
                 let chosen = self.sel.contains(&id);
                 let inset = rr.shrink2(vec2(4.0, 1.0));
                 if chosen {
-                    bp.rect_filled(inset, 5.0, sel_fill);
+                    bp.rect_filled(inset, 9.0, p.soft());
                 } else if hover == Some(row) {
-                    bp.rect_filled(inset, 5.0, hover_fill);
+                    bp.rect_filled(inset, 9.0, p.card_hover);
                 } else if self.s.stripes && row % 2 == 1 {
-                    bp.rect_filled(inset, 5.0, shade(ui, 5));
+                    bp.rect_filled(inset, 9.0, shade(ui, 5));
                 }
                 if chosen && row == self.cursor && self.list_focus {
-                    let line = Rect::from_center_size(
-                        pos2(inset.left() + 2.0, rr.center().y),
-                        vec2(3.0, rr.height() * 0.5),
-                    );
-                    bp.rect_filled(line, 1.5, mark);
+                    let edge = alpha(p.accent, 150);
+                    bp.rect_stroke(inset, 9.0, (1.0, edge), egui::StrokeKind::Inside);
                 }
                 let over = pointer_at.filter(|_| hover == Some(row));
                 cut_off = cut_off.or(self.row(&bp, &ix, id, rr, &cols, &r.marks, &look, over));
@@ -691,11 +686,11 @@ impl App {
         let Some(p) = p else { return false };
         let mut x = body.left() - self.left;
         for &k in cols {
-            let c = &self.s.columns[k];
-            if p.x >= x && p.x < x + c.width {
-                return c.key == SortKey::Path;
+            let w = self.widths[k];
+            if p.x >= x && p.x < x + w {
+                return self.s.columns[k].key == SortKey::Path;
             }
-            x += c.width;
+            x += w;
         }
         false
     }
@@ -724,7 +719,7 @@ impl App {
         let ext = String::from_utf8_lossy(ix.ext(id)).into_owned();
         let mut x = rr.left() - self.left;
         for &c in cols {
-            let (w, key) = (self.s.columns[c].width, self.s.columns[c].key);
+            let (w, key) = (self.widths[c], self.s.columns[c].key);
             let cell = Rect::from_min_size(pos2(x, rr.top()), vec2(w, rr.height()));
             x += w;
             if cell.right() < rr.left() || cell.left() > rr.right() {
@@ -734,10 +729,11 @@ impl App {
             let mut left = cell.left() + PAD;
             let mut job = LayoutJob::default();
             if key == SortKey::Name {
+                let side = (look.font.size * 1.15).round().max(16.0);
                 if let Some(t) = self.icons.get(&ix.full_path(id), &ext, dir) {
                     let r = Rect::from_center_size(
-                        pos2(left + 8.0, cell.center().y),
-                        Vec2::splat(16.0),
+                        pos2(left + side / 2.0, cell.center().y),
+                        Vec2::splat(side),
                     );
                     let tint = if hidden {
                         Color32::from_white_alpha(140)
@@ -751,7 +747,7 @@ impl App {
                         tint,
                     );
                 }
-                left += 24.0;
+                left += side + 8.0;
                 let name = ix.name(id);
                 if self.east_asian.is_none() && name.chars().any(|c| c >= '\u{2E80}') {
                     self.east_asian = Some(true);
@@ -759,13 +755,13 @@ impl App {
                 }
                 let mut at = 0;
                 let mut add =
-                    |s: &str, f: &FontId| job.append(s, 0.0, TextFormat::simple(f.clone(), color));
+                    |s: &str, f: &FontId, c| job.append(s, 0.0, TextFormat::simple(f.clone(), c));
                 for (a, b) in highlight(name, marks) {
-                    add(&name[at..a], &look.font);
-                    add(&name[a..b], &look.bold);
+                    add(&name[at..a], &look.font, color);
+                    add(&name[a..b], &look.bold, look.mark);
                     at = b;
                 }
-                add(&name[at..], &look.font);
+                add(&name[at..], &look.font, color);
             } else {
                 let t = match key {
                     SortKey::Path => ix.folder(id),
@@ -863,5 +859,23 @@ impl App {
                 }
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_give_way() {
+        let c = Settings::default().columns;
+        let total = |room| -> f32 {
+            let w = widths(&c, room);
+            (0..c.len()).filter(|&k| c[k].shown).map(|k| w[k]).sum()
+        };
+        assert_eq!(total(2000.0), total(5000.0));
+        assert_eq!(total(700.0), 700.0);
+        let w = widths(&c, 100.0);
+        assert_eq!((w[0], w[1], w[2]), (200.0, 160.0, c[2].width));
     }
 }

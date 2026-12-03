@@ -176,7 +176,7 @@ impl Popup {
         ctx.show_viewport_deferred(id(), b, move |ui, _| me.show(ui));
     }
 
-    fn show(&self, ui: &mut egui::Ui) {
+    pub fn show(&self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let mut g = self.state.lock();
         let s = &mut *g;
@@ -478,7 +478,7 @@ impl Popup {
             let mut at = 0;
             let mut add = |t: &str, bold: bool| {
                 let f = if bold {
-                    FontId::new(14.5, FontFamily::Name("bold".into()))
+                    FontId::new(14.5, FontFamily::Name("heavy".into()))
                 } else {
                     FontId::proportional(14.5)
                 };
