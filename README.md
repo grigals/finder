@@ -1,1 +1,140 @@
-# swiftfind
+# Swiftfind
+
+A very fast file and folder search for Windows: a million names in a few milliseconds, as you type.
+Written in Rust with [egui](https://github.com/emilk/egui), inspired by [Everything](https://www.voidtools.com/)
+and not affiliated with voidtools.
+
+![Typing a search in the main window](docs/screenshots/main.gif)
+
+## Features
+
+- Searches names and paths as you type, across all fixed drives or chosen folders
+- Filters, wildcards, regex, sizes, dates, duplicates and file contents
+- Glance, a quick search over any program, on a hotkey of your choice
+- Glass windows on Windows 11, as see-through as you like, in light and dark
+- Keeps the index up to date while it runs, and catches up quickly at the next start (NTFS change journal)
+- Picks up USB drives when they are plugged in, and lets go of them when you eject them
+- Preview pane, and drag and drop to other programs
+- Command line search (`sfind`) and a built-in MCP server, so AI tools can search your files
+- Works without administrator rights; with them, it reads NTFS drives directly
+
+## Glance
+
+`Ctrl+Alt+Space` opens Glance from any program. Installed apps come first, then files and folders.
+
+![Opening Glance and typing a search](docs/screenshots/glance.gif)
+
+| Keys | Do |
+|---|---|
+| `Enter` | open |
+| `Ctrl+Enter` | show in folder |
+| `Alt+Enter` | all results in the main window |
+
+Right-click a result for more. The hotkey, the number of results and the glass are under **Options > Glance**
+(`Ctrl+P` in the main window). Closing the main window leaves Swiftfind in the notification area, so that the hotkey
+keeps working; that can be changed under **Options > General**.
+
+## Searching
+
+Terms can be combined. `*.exe path:program wordc` finds the programs with `wordc` in their name that are somewhere under
+a path containing `program`:
+
+![Results for *.exe path:program wordc](docs/screenshots/search.png)
+
+| Search | Finds |
+|---|---|
+| `report 2024` | names with both words |
+| `jpg\|png` | either one |
+| `report !draft` | `report` without `draft` |
+| `*.pdf` | wildcards |
+| `ext:png;jpg` | by extension |
+| `size:>10mb` | by size |
+| `dm:last7days` | by date modified |
+| `folder:` / `file:` | only folders / only files |
+| `path:photos` | anywhere in the path |
+| `pic:` `video:` `audio:` `doc:` `zip:` `exe:` | by kind |
+| `regex:^img.*\.png$` | regular expression |
+| `content:todo` | text inside files (slow) |
+| `dupe:` | repeated names |
+| `dupecontent:` | files with the same contents (slow) |
+
+`F1` lists everything.
+
+## Speed
+
+The index is kept in memory, so searches don't touch the disk (except `content:` and `dupecontent:`).
+With a million made-up files and folders, on one PC:
+
+| Search | Hits | Time |
+|---|---:|---:|
+| `report` | 81,067 | 2.4 ms |
+| `holiday jpg !draft` | 5,806 | 3.5 ms |
+| `dm:2019` | 157,744 | 5.3 ms |
+| `ext:png;jpg size:>1mb` | 127,708 | 10.7 ms |
+| `path:system report` | 35,716 | 11.0 ms |
+| `regex:^img.*9\.png$` | 296 | 32.5 ms |
+| `dupe:` | 1,422 | 92.1 ms |
+
+Those are means of repeated runs. Loading the saved index took 70 ms, and sorting everything by another column
+about 24 ms at best. The index takes 71 MB. To measure your own PC, run `swiftfind --bench`.
+
+## Command line
+
+```powershell
+sfind -n 20 --sort size "ext:pdf dm:thisyear"
+```
+
+`sfind --help` lists the options. It needs `swiftfind.exe` in the same folder and is fastest while Swiftfind runs.
+
+`swiftfind.exe` has options too:
+
+| Option | Does |
+|---|---|
+| `--search <text>` | starts with a search |
+| `--root <folder>` | indexes only this folder (can be repeated) |
+| `--new` | opens another window |
+| `--mcp` | runs the MCP server |
+| `--background` | starts in the notification area |
+| `--bench` | measures speed |
+
+## AI tools
+
+To add Swiftfind to Claude Code, use the full path to the program:
+
+```powershell
+claude mcp add --scope user swiftfind -- "C:\path\to\swiftfind.exe" --mcp
+```
+
+## Settings and privacy
+
+- Settings are in `%APPDATA%\Swiftfind\settings.json`, a text file that can be edited. Changes count within a few
+  seconds while Swiftfind runs.
+- The index is in `%LOCALAPPDATA%\Swiftfind`.
+- Once a day Swiftfind asks github.com whether there is a newer release, and tells you if so. It downloads nothing.
+  You can turn this off under **Options > General**.
+- If Swiftfind crashes, it tries to write a small report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC;
+  at most 10 are kept, for up to 30 days and 512 KB in total. A report can contain file names, so check it before
+  sharing.
+
+## Building
+
+Windows only. You need Rust 1.95 or newer with the MSVC toolchain, and the Visual Studio C++ Build Tools.
+Run these in `app/`:
+
+```powershell
+cargo build --release
+```
+
+```powershell
+cargo test
+```
+
+The first makes `swiftfind.exe` and `sfind.exe` in `app/target/release`.
+
+GitHub Actions builds and tests every push, and builds the installer. To publish a release, set the version in
+`app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. Releases are not
+code-signed, so Windows may show a warning.
+
+## License
+
+[MIT](LICENSE). Bundled libraries and fonts keep their own licenses.
