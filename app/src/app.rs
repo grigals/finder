@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
+mod duplicates;
 mod list;
 mod menu;
 mod options;
@@ -71,6 +72,7 @@ enum Dialog {
     },
     Organize,
     Options(options::Page),
+    Duplicates,
     Ai {
         copied: Option<&'static str>,
     },
@@ -126,6 +128,7 @@ pub struct App {
     focus_search: bool,
     select_text: bool,
     dialog: Option<Dialog>,
+    duplicates: duplicates::Page,
     /// The menu is to open.
     open_menu: bool,
     notice: Option<(String, Instant)>,
@@ -221,6 +224,14 @@ impl App {
         }
         let first = settings.clone();
         let page = |t| Some(Dialog::Options(options::Page::new(t, &first)));
+        let mut duplicates = duplicates::Page::default();
+        if let Some(d @ ("duplicates" | "duplicates-confirm")) = args.dialog.as_deref()
+            && let Some(f) = args.screenshot.as_ref().and(args.search.clone())
+        {
+            duplicates = duplicates::Page::at(f);
+            duplicates.rehearse = d == "duplicates-confirm";
+            duplicates.scan(&ctx);
+        }
         let large = ctx.native_pixels_per_point().unwrap_or(1.0) > 1.25;
         App {
             e: engine,
@@ -250,6 +261,7 @@ impl App {
                 Some("places") => page(Tab::Places),
                 Some("exclude") => page(Tab::Exclude),
                 Some("advanced") => page(Tab::Advanced),
+                Some("duplicates" | "duplicates-confirm") => Some(Dialog::Duplicates),
                 Some("syntax") => Some(Dialog::Syntax),
                 Some("keys") => Some(Dialog::Keys),
                 Some("ai") => Some(Dialog::Ai { copied: None }),
@@ -259,6 +271,7 @@ impl App {
                 }),
                 _ => None,
             },
+            duplicates,
             notice: None,
             preview: None,
             popup,
@@ -995,7 +1008,7 @@ impl eframe::App for App {
         self.icons.receive(&ctx);
         self.receive();
         self.keys(&ctx);
-        if self.options(ui) {
+        if self.options(ui) || self.duplicates(ui) {
             self.finish(&ctx);
             return;
         }

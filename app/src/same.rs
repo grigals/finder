@@ -7,83 +7,137 @@ use rayon::prelude::*;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::os::windows::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_NO_RECALL;
 
 /// Enough to tell most files apart without reading all of them.
 const START: u64 = 16 * 1024;
 
+/// How far the reading is.
+#[derive(Default)]
+pub struct Meter {
+    /// Bytes read of those that have to be read in full.
+    pub done: AtomicU64,
+    pub total: AtomicU64,
+}
+
+#[derive(Default)]
+pub struct Matches {
+    /// Positions of equal files, each group where its first file is.
+    pub groups: Vec<Vec<usize>>,
+    /// Online-only files that may have an equal.
+    pub away: usize,
+    /// Files that couldn't be read.
+    pub unread: usize,
+}
+
 /// Keeps the files whose contents occur more than once, with equal files together. `None` when cancelled.
 /// Names of one and the same file (hard links) count once, and online-only files are left out.
 pub fn same(ix: &Index, ids: &[u32], cancel: &AtomicBool) -> Option<Vec<u32>> {
-    let size = |i: u32| ix.size[i as usize];
+    let size = |k: usize| {
+        if ix.is_dir(ids[k]) {
+            0
+        } else {
+            ix.size[ids[k] as usize]
+        }
+    };
+    let m = matches(
+        ids.len(),
+        size,
+        |k| ix.path(ids[k]),
+        cancel,
+        &Meter::default(),
+    )?;
+    Some(m.groups.into_iter().flatten().map(|k| ids[k]).collect())
+}
+
+/// Finds equal ones among `n` files. Empty files are left out. `None` when cancelled.
+pub fn matches(
+    n: usize,
+    size: impl Fn(usize) -> u64 + Sync,
+    path: impl Fn(usize) -> String + Sync,
+    cancel: &AtomicBool,
+    meter: &Meter,
+) -> Option<Matches> {
+    let mut out = Matches::default();
     let mut by_size: HashMap<u64, u32> = HashMap::new();
-    for &i in ids {
-        *by_size.entry(size(i)).or_default() += 1;
+    for k in 0..n {
+        *by_size.entry(size(k)).or_default() += 1;
     }
-    let maybe: Vec<u32> = ids
-        .iter()
-        .copied()
-        .filter(|&i| !ix.is_dir(i) && size(i) > 0 && by_size[&size(i)] > 1)
+    let maybe: Vec<usize> = (0..n)
+        .filter(|&k| size(k) > 0 && by_size[&size(k)] > 1)
         .collect();
+    enum First {
+        Away,
+        Unread,
+        Read((u32, u64), u128),
+    }
     let keys = (RandomState::new(), RandomState::new());
-    let first: Vec<Option<((u32, u64), u128)>> = maybe
+    let unused = AtomicU64::new(0);
+    let first: Vec<First> = maybe
         .par_iter()
-        .map(|&i| {
-            let path = ix.path(i);
-            let (id, attr) = identity(&path)?;
-            (attr & AWAY == 0).then_some((id, hash(&path, START, &keys, cancel)?))
+        .map(|&k| {
+            let path = path(k);
+            match identity(&path) {
+                _ if cancel.load(Relaxed) => First::Unread,
+                Some((_, attr)) if attr & AWAY != 0 => First::Away,
+                Some((id, _)) => hash(&path, START, &keys, cancel, &unused)
+                    .map_or(First::Unread, |h| First::Read(id, h)),
+                None => First::Unread,
+            }
         })
         .collect();
     let mut links = HashSet::new();
-    let mut groups: HashMap<(u64, u128), Vec<u32>> = HashMap::new();
-    for (&i, f) in maybe.iter().zip(first) {
-        if let Some((id, h)) = f
-            && links.insert(id)
-        {
-            groups.entry((size(i), h)).or_default().push(i);
+    let mut groups: HashMap<(u64, u128), Vec<usize>> = HashMap::new();
+    for (&k, f) in maybe.iter().zip(first) {
+        match f {
+            First::Away => out.away += 1,
+            First::Unread => out.unread += 1,
+            // Some drives don't number their files.
+            First::Read(id, h) => {
+                if id.1 == 0 || links.insert(id) {
+                    groups.entry((size(k), h)).or_default().push(k);
+                }
+            }
         }
     }
-    let rest: Vec<(u32, u128)> = groups
+    let rest: Vec<(usize, u128)> = groups
         .into_iter()
         .filter(|g| g.1.len() > 1)
-        .flat_map(|((_, h), v)| v.into_iter().map(move |i| (i, h)))
+        .flat_map(|((_, h), v)| v.into_iter().map(move |k| (k, h)))
         .collect();
-    let full: Vec<Option<(u32, (u64, u128))>> = rest
+    let long = |k: usize| size(k) > START;
+    let total = rest.iter().map(|r| r.0).filter(|&k| long(k)).map(&size);
+    meter.total.store(total.sum(), Relaxed);
+    let mut full: Vec<(usize, Option<u128>)> = rest
         .par_iter()
-        .map(|&(i, h)| {
-            let h = if size(i) <= START {
-                h
+        .map(|&(k, h)| {
+            let h = if long(k) {
+                hash(&path(k), u64::MAX, &keys, cancel, &meter.done)
             } else {
-                hash(&ix.path(i), u64::MAX, &keys, cancel)?
+                Some(h)
             };
-            Some((i, (size(i), h)))
+            (k, h)
         })
         .collect();
     if cancel.load(Relaxed) {
         return None;
     }
-    let mut key: HashMap<u32, (u64, u128)> = HashMap::new();
-    let mut groups: HashMap<(u64, u128), Vec<u32>> = HashMap::new();
-    for (i, k) in full.into_iter().flatten() {
-        key.insert(i, k);
-        groups.entry(k).or_default();
+    full.sort_unstable();
+    let mut at: HashMap<(u64, u128), usize> = HashMap::new();
+    for (k, h) in full {
+        let Some(h) = h else {
+            out.unread += 1;
+            continue;
+        };
+        let g = *at.entry((size(k), h)).or_insert_with(|| {
+            out.groups.push(vec![]);
+            out.groups.len() - 1
+        });
+        out.groups[g].push(k);
     }
-    // In the order asked for, each group where its first file is.
-    for i in ids {
-        if let Some(k) = key.get(i) {
-            groups.get_mut(k)?.push(*i);
-        }
-    }
-    let mut out = vec![];
-    for i in ids {
-        if let Some(g) = key
-            .get(i)
-            .and_then(|k| groups.remove(k))
-            .filter(|g| g.len() > 1)
-        {
-            out.extend(g);
-        }
-    }
+    out.groups.retain(|g| g.len() > 1);
     Some(out)
 }
 
@@ -93,8 +147,14 @@ fn hash(
     most: u64,
     keys: &(RandomState, RandomState),
     cancel: &AtomicBool,
+    done: &AtomicU64,
 ) -> Option<u128> {
-    let mut f = std::fs::File::open(long_path(path)).ok()?.take(most);
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_NO_RECALL) // in case it has just become online-only
+        .open(long_path(path))
+        .ok()?
+        .take(most);
     let (mut a, mut b) = (keys.0.build_hasher(), keys.1.build_hasher());
     let mut buf = vec![
         0u8;
@@ -112,6 +172,7 @@ fn hash(
         if n == 0 {
             return Some((a.finish() as u128) << 64 | b.finish() as u128);
         }
+        done.fetch_add(n as u64, Relaxed);
         a.write(&buf[..n]);
         b.write(&buf[..n]);
     }

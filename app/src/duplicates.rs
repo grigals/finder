@@ -1,0 +1,740 @@
+//! Looks for files with the same contents in chosen folders, and removes the ones that are not wanted.
+use crate::index::{ATTR_DIR, Meta, fold};
+use crate::journal::{AWAY, identity};
+use crate::same::{Meter, matches};
+use crate::shell;
+use crate::walk::{Rules, list, long_path, stat};
+use rayon::prelude::*;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{Read, Seek};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_OPEN_NO_RECALL, FILE_SHARE_DELETE, FILE_SHARE_READ,
+};
+
+/// What to look for.
+#[derive(Clone, Default)]
+pub struct Want {
+    pub folders: Vec<String>,
+    pub skip: Vec<String>,
+    /// Smaller files are left out.
+    pub least: u64,
+    /// Extensions, separated by semicolons; empty for all.
+    pub kinds: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copy {
+    pub path: String,
+    pub modified: u32,
+    /// In a place where programs may need every copy.
+    pub delicate: bool,
+}
+
+/// Files with the same contents.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub size: u64,
+    pub copies: Vec<Copy>,
+}
+
+impl Group {
+    /// The space that all but one copy take.
+    pub fn wasted(&self) -> u64 {
+        self.size * (self.copies.len() as u64).saturating_sub(1)
+    }
+}
+
+#[derive(Default)]
+pub struct Report {
+    /// The most wasted space first.
+    pub groups: Vec<Group>,
+    pub files: usize,
+    /// Online-only files that were not compared.
+    pub away: usize,
+    /// Files and folders that couldn't be read.
+    pub unread: usize,
+}
+
+/// How far a scan is.
+#[derive(Default)]
+pub struct Progress {
+    pub cancel: AtomicBool,
+    pub found: AtomicUsize,
+    pub comparing: AtomicBool,
+    pub meter: Meter,
+}
+
+/// A copy in a group: where each is in its list.
+pub type At = (usize, usize);
+
+/// Google's own documents are only links, and Windows' folders are nobody's copies.
+const LINKS: [&str; 13] = [
+    "gdoc", "gsheet", "gslides", "gdraw", "gform", "gmap", "gsite", "gjam", "gscript", "gtable",
+    "glink", "gnote", "gvid",
+];
+const NEVER: [&str; 2] = ["$recycle.bin", "system volume information"];
+
+fn extension(name: &str) -> String {
+    name.rsplit_once('.')
+        .map_or(String::new(), |e| e.1.to_lowercase())
+}
+
+/// A folder as typed, the way the rest of the program writes it.
+pub fn tidy(folder: &str) -> String {
+    folder
+        .trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_string()
+}
+
+/// Whether a folder can be looked through.
+pub fn usable(folder: &str) -> bool {
+    shell::safe_path(folder) && stat(folder).is_some_and(|m| m.attr & ATTR_DIR != 0)
+}
+
+/// Programs, Windows and projects often need each of their copies.
+fn delicate(path: &str, places: &[Vec<u8>]) -> bool {
+    let f = fold(path);
+    places
+        .iter()
+        .any(|p| f.starts_with(p) && f.get(p.len()) == Some(&b'\\'))
+        || path.split('\\').any(|part| {
+            ["node_modules", ".git", ".svn", ".hg", "site-packages"]
+                .iter()
+                .any(|d| part.eq_ignore_ascii_case(d))
+        })
+}
+
+fn delicate_places() -> Vec<Vec<u8>> {
+    [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ]
+    .iter()
+    .filter_map(|v| std::env::var(v).ok())
+    .map(|p| fold(p.trim_end_matches('\\')))
+    .filter(|p| p.len() > 3)
+    .collect()
+}
+
+/// Folders and files in a folder, and whether that is all of them.
+type Listed = (Vec<String>, Vec<(String, Meta)>, bool);
+
+/// Every file below the folders, each once, and how many folders couldn't be read.
+fn files(want: &Want, p: &Progress) -> Option<(Vec<(String, Meta)>, usize)> {
+    let rules = Rules {
+        excluded: want.skip.iter().map(|s| fold(&tidy(s))).collect(),
+        ..Default::default()
+    };
+    // A folder inside another chosen one would be listed twice.
+    let mut seen = HashSet::new();
+    let mut next: Vec<String> = want.folders.iter().map(|f| tidy(f)).collect();
+    next.retain(|f| rules.allows(f, 0));
+    let mut out = vec![];
+    let mut unread = 0;
+    while !next.is_empty() {
+        // Upper and lower case only: folders may differ in accents.
+        next.retain(|d| seen.insert(d.to_lowercase()));
+        let found: Vec<Listed> = next
+            .par_iter()
+            .map_init(Vec::new, |buf, dir| {
+                let (mut dirs, mut files) = (vec![], vec![]);
+                if p.cancel.load(Relaxed) {
+                    return (dirs, files, true);
+                }
+                let all = list(dir, buf, |name, meta, descend| {
+                    let name = String::from_utf16_lossy(name);
+                    let path = format!("{dir}\\{name}");
+                    if !rules.allows(&path, meta.attr) {
+                    } else if meta.attr & ATTR_DIR != 0 {
+                        if descend && !NEVER.contains(&name.to_lowercase().as_str()) {
+                            dirs.push(path);
+                        }
+                    } else {
+                        let ext = extension(&name);
+                        if meta.size >= want.least.max(1)
+                            && !LINKS.contains(&ext.as_str())
+                            && (want.kinds.is_empty() || want.kinds.split(';').any(|k| k == ext))
+                        {
+                            files.push((path, meta));
+                        }
+                    }
+                });
+                p.found.fetch_add(files.len(), Relaxed);
+                (dirs, files, all)
+            })
+            .collect();
+        next.clear();
+        for (d, f, all) in found {
+            next.extend(d);
+            out.extend(f);
+            unread += !all as usize;
+        }
+        if p.cancel.load(Relaxed) {
+            return None;
+        }
+    }
+    Some((out, unread))
+}
+
+/// Looks for equal files. `None` when cancelled.
+pub fn find(want: &Want, p: &Progress) -> Option<Report> {
+    let (files, unread) = files(want, p)?;
+    p.comparing.store(true, Relaxed);
+    let m = matches(
+        files.len(),
+        |k| files[k].1.size,
+        |k| files[k].0.clone(),
+        &p.cancel,
+        &p.meter,
+    )?;
+    let places = delicate_places();
+    let mut groups: Vec<Group> = m
+        .groups
+        .iter()
+        .map(|g| {
+            let size = files[g[0]].1.size;
+            let mut copies: Vec<Copy> = g
+                .iter()
+                // A folder's list can be behind what the file itself says.
+                .filter_map(|&k| Some((k, stat(&files[k].0)?)))
+                .filter(|(_, now)| now.size == size)
+                .map(|(k, now)| Copy {
+                    delicate: delicate(&files[k].0, &places),
+                    path: files[k].0.clone(),
+                    modified: now.mtime,
+                })
+                .collect();
+            copies.sort_by_cached_key(|c| c.path.to_lowercase());
+            Group { size, copies }
+        })
+        .filter(|g| g.copies.len() > 1)
+        .collect();
+    groups.sort_by(|a, b| (b.wasted(), &a.copies[0].path).cmp(&(a.wasted(), &b.copies[0].path)));
+    Some(Report {
+        groups,
+        files: files.len(),
+        away: m.away,
+        unread: unread + m.unread,
+    })
+}
+
+/// Which copies to keep.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Keep {
+    Newest,
+    Oldest,
+    ShortestPath,
+    /// All in this folder; groups with none there are left alone.
+    In(String),
+}
+
+/// The copies a rule would remove. At least one of each group is never among them, and neither are delicate ones.
+pub fn choose(groups: &[Group], keep: &Keep) -> HashSet<At> {
+    let mut out = HashSet::new();
+    for (g, group) in groups.iter().enumerate() {
+        let c = &group.copies;
+        let short = |k: usize| (c[k].path.chars().count(), c[k].path.as_str());
+        let all = 0..c.len();
+        let kept: Vec<usize> = match keep {
+            Keep::Newest => {
+                let k = all.min_by_key(|&k| (std::cmp::Reverse(c[k].modified), short(k)));
+                k.into_iter().collect()
+            }
+            Keep::Oldest => all
+                .min_by_key(|&k| (c[k].modified, short(k)))
+                .into_iter()
+                .collect(),
+            Keep::ShortestPath => all.min_by_key(|&k| short(k)).into_iter().collect(),
+            Keep::In(dir) => {
+                let dir = tidy(dir).to_lowercase() + "\\";
+                all.filter(|&k| c[k].path.to_lowercase().starts_with(&dir))
+                    .collect()
+            }
+        };
+        if !kept.is_empty() {
+            out.extend(
+                (0..c.len())
+                    .filter(|k| !kept.contains(k) && !c[*k].delicate)
+                    .map(|k| (g, k)),
+            );
+        }
+    }
+    out
+}
+
+#[derive(Default, Debug)]
+pub struct Outcome {
+    pub removed: HashSet<At>,
+    /// What was left alone, and why.
+    pub left: Vec<(String, String)>,
+    /// Nothing more was done after this.
+    pub stopped: Option<String>,
+}
+
+/// Opens a file that stays as it is until it is closed: nobody can write to it, nor move it unless `movable`.
+fn hold(c: &Copy, size: u64, movable: bool) -> Result<File, String> {
+    let m = std::fs::symlink_metadata(long_path(&c.path)).map_err(|_| "It is gone")?;
+    if m.file_attributes() & AWAY != 0 {
+        return Err("It is online-only now".into());
+    }
+    let same = stat(&c.path).is_some_and(|m| m.size == size && m.mtime == c.modified);
+    if !m.is_file() || !same {
+        return Err("It has changed since the scan".into());
+    }
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | if movable { FILE_SHARE_DELETE } else { 0 })
+        .custom_flags(FILE_FLAG_OPEN_NO_RECALL)
+        .open(long_path(&c.path))
+        .map_err(|_| "It can't be read or is in use".into())
+}
+
+/// Fills as much of the buffer as there is.
+fn fill(f: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n)
+}
+
+fn equal(a: &mut File, b: &mut File, cancel: &AtomicBool) -> Result<bool, String> {
+    let wrong = |_| "It can't be read".to_string();
+    a.rewind().map_err(wrong)?;
+    b.rewind().map_err(wrong)?;
+    let (mut x, mut y) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+    loop {
+        if cancel.load(Relaxed) {
+            return Err("Cancelled".into());
+        }
+        let n = fill(a, &mut x).map_err(wrong)?;
+        let m = fill(b, &mut y).map_err(wrong)?;
+        if n != m || x[..n] != y[..m] {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Hands each chosen copy to `recycle`, after comparing it byte by byte with one that stays.
+pub fn remove(
+    groups: &[Group],
+    chosen: &HashSet<At>,
+    cancel: &AtomicBool,
+    done: &AtomicUsize,
+    recycle: impl Fn(&str) -> Result<(), String>,
+) -> Outcome {
+    let mut out = Outcome::default();
+    for (g, group) in groups.iter().enumerate() {
+        let (go, stay): (Vec<usize>, Vec<usize>) =
+            (0..group.copies.len()).partition(|&k| chosen.contains(&(g, k)));
+        if go.is_empty() {
+            continue;
+        }
+        // Held until the group is done, so that the copy that stays can't go meanwhile, by whatever name.
+        let mut kept = stay.iter().find_map(|&k| {
+            let c = &group.copies[k];
+            Some((c, hold(c, group.size, false).ok()?))
+        });
+        for k in go {
+            if cancel.load(Relaxed) {
+                return out;
+            }
+            let c = &group.copies[k];
+            let result = match &mut kept {
+                None => Err("No unchanged copy would be left".to_string()),
+                Some((stays, f)) => one(c, stays, f, group.size, cancel, &recycle),
+            };
+            match result {
+                Ok(()) => {
+                    out.removed.insert((g, k));
+                    if let Some((stays, _)) = &kept
+                        && stat(&stays.path).is_none()
+                    {
+                        out.stopped = Some(format!(
+                            "{} can't be found any more. Look in the Recycle Bin.",
+                            stays.path
+                        ));
+                        return out;
+                    }
+                }
+                Err(why) => out.left.push((c.path.clone(), why)),
+            }
+            done.fetch_add(1, Relaxed);
+        }
+    }
+    out
+}
+
+fn one(
+    c: &Copy,
+    stays: &Copy,
+    kept: &mut File,
+    size: u64,
+    cancel: &AtomicBool,
+    recycle: &impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut f = hold(c, size, true)?;
+    let id = |p: &str| identity(p).map(|i| i.0).filter(|i| i.1 != 0);
+    if id(&c.path).is_some() && id(&c.path) == id(&stays.path) {
+        return Err("It is the same file as the one that stays".into());
+    }
+    if !equal(&mut f, kept, cancel)? {
+        return Err("It is not the same as the one that stays".into());
+    }
+    recycle(&c.path)?;
+    drop(f);
+    if stat(&c.path).is_some() {
+        return Err("Windows didn't move it".into());
+    }
+    Ok(())
+}
+
+impl Report {
+    /// Takes out what was removed, and groups that have no duplicates any more.
+    pub fn without(&self, gone: &HashSet<At>) -> Report {
+        let groups = self.groups.iter().enumerate().map(|(g, group)| {
+            let left = group.copies.iter().enumerate();
+            Group {
+                size: group.size,
+                copies: left
+                    .filter(|(k, _)| !gone.contains(&(g, *k)))
+                    .map(|(_, c)| c.clone())
+                    .collect(),
+            }
+        });
+        Report {
+            groups: groups.filter(|g| g.copies.len() > 1).collect(),
+            ..*self
+        }
+    }
+
+    pub fn csv(&self, chosen: &HashSet<At>) -> String {
+        let mut out = String::from("\u{FEFF}Group,Path,Size,Date Modified,Selected\r\n");
+        for (g, group) in self.groups.iter().enumerate() {
+            for (k, c) in group.copies.iter().enumerate() {
+                out.push_str(&format!(
+                    "{},\"{}\",{},\"{}\",{}\r\n",
+                    g + 1,
+                    c.path.replace('"', "\"\""),
+                    group.size,
+                    shell::date(c.modified),
+                    if chosen.contains(&(g, k)) { "yes" } else { "" }
+                ));
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new(tag: &str) -> Temp {
+            let d =
+                std::env::temp_dir().join(format!("swiftfind-dup-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Temp(d)
+        }
+        fn file(&self, name: &str, text: impl AsRef<[u8]>) -> String {
+            let p = self.0.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p.to_string_lossy().into_owned()
+        }
+        fn path(&self, name: &str) -> String {
+            self.0
+                .join(name)
+                .to_string_lossy()
+                .trim_end_matches('\\')
+                .to_string()
+        }
+        fn want(&self, folders: &[&str]) -> Want {
+            Want {
+                folders: folders.iter().map(|f| self.path(f)).collect(),
+                ..Default::default()
+            }
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scan(w: &Want) -> Report {
+        find(w, &Progress::default()).unwrap()
+    }
+    fn names(r: &Report) -> Vec<Vec<String>> {
+        let name = |c: &Copy| c.path.rsplit('\\').next().unwrap().to_string();
+        r.groups
+            .iter()
+            .map(|g| g.copies.iter().map(name).collect())
+            .collect()
+    }
+    fn delete(p: &str) -> Result<(), String> {
+        std::fs::remove_file(p).map_err(|e| e.to_string())
+    }
+    fn run(r: &Report, chosen: &HashSet<At>) -> Outcome {
+        remove(
+            &r.groups,
+            chosen,
+            &AtomicBool::new(false),
+            &AtomicUsize::new(0),
+            delete,
+        )
+    }
+
+    #[test]
+    fn finds_across_folders() {
+        let t = Temp::new("find");
+        t.file("a\\one.txt", "small");
+        t.file("b\\deep\\two.txt", "small");
+        t.file("a\\big1.bin", [7u8; 50_000]);
+        t.file("b\\big2.bin", [7u8; 50_000]);
+        t.file("b\\other.bin", [8u8; 50_000]);
+        t.file("c\\three.txt", "small");
+        t.file("a\\empty1", "");
+        t.file("a\\empty2", "");
+        let r = scan(&t.want(&["a", "b"]));
+        assert_eq!(
+            names(&r),
+            [["big1.bin", "big2.bin"], ["one.txt", "two.txt"]]
+        );
+        assert_eq!((r.groups[0].wasted(), r.unread, r.away), (50_000, 0, 0));
+    }
+    #[test]
+    fn overlapping_folders_and_links_are_one_file() {
+        let t = Temp::new("overlap");
+        let a = t.file("a\\in\\x.txt", "once");
+        std::fs::hard_link(a, t.0.join("a\\link.txt")).unwrap();
+        let mut w = t.want(&["", "a", "a\\in"]);
+        w.folders
+            .push(t.path("a").to_uppercase().replace('\\', "/") + "/");
+        let r = scan(&w);
+        assert!(r.groups.is_empty());
+        assert_eq!(r.files, 2);
+    }
+    #[test]
+    fn leaves_out_what_was_asked() {
+        let t = Temp::new("rules");
+        for d in ["a", "skip", "$RECYCLE.BIN"] {
+            t.file(&format!("{d}\\x.txt"), "0123456789");
+            t.file(&format!("{d}\\x.jpg"), "0123456789");
+            t.file(&format!("{d}\\x.gdoc"), "0123456789");
+            t.file(&format!("{d}\\s.txt"), "012");
+        }
+        let mut w = t.want(&[""]);
+        w.skip = vec![t.path("skip") + "\\"];
+        assert_eq!(names(&scan(&w)), [["x.jpg", "x.txt"]]);
+        w.skip.clear();
+        w.kinds = "txt;md";
+        w.least = 5;
+        assert_eq!(names(&scan(&w)), [["x.txt", "x.txt"]]);
+        assert_eq!(scan(&t.want(&["missing"])).unread, 1);
+    }
+    #[test]
+    fn can_be_cancelled() {
+        let t = Temp::new("cancel");
+        t.file("x", "a");
+        let p = Progress::default();
+        p.cancel.store(true, Relaxed);
+        assert!(find(&t.want(&[""]), &p).is_none());
+    }
+
+    fn group(copies: &[(&str, u32, bool)]) -> Group {
+        Group {
+            size: 10,
+            copies: copies
+                .iter()
+                .map(|&(p, modified, delicate)| Copy {
+                    path: p.into(),
+                    modified,
+                    delicate,
+                })
+                .collect(),
+        }
+    }
+    fn set(v: &[At]) -> HashSet<At> {
+        v.iter().copied().collect()
+    }
+
+    #[test]
+    fn rules_choose() {
+        let g = [
+            group(&[
+                ("D:\\long\\a", 5, false),
+                ("D:\\b", 3, false),
+                ("D:\\Pics\\c", 9, false),
+            ]),
+            group(&[("D:\\x", 1, false), ("D:\\y", 1, false)]),
+        ];
+        assert_eq!(choose(&g, &Keep::Newest), set(&[(0, 0), (0, 1), (1, 1)]));
+        assert_eq!(choose(&g, &Keep::Oldest), set(&[(0, 0), (0, 2), (1, 1)]));
+        assert_eq!(
+            choose(&g, &Keep::ShortestPath),
+            set(&[(0, 0), (0, 2), (1, 1)])
+        );
+        let dir = Keep::In("d:\\pics\\".into());
+        assert_eq!(choose(&g, &dir), set(&[(0, 0), (0, 1)]));
+        assert!(choose(&g, &Keep::In("D:\\Pic".into())).is_empty());
+    }
+    #[test]
+    fn rules_keep_delicate_ones() {
+        let g = [group(&[
+            ("C:\\Program Files\\a", 1, true),
+            ("D:\\b", 2, false),
+            ("D:\\c", 3, false),
+        ])];
+        assert_eq!(choose(&g, &Keep::Newest), set(&[(0, 1)]));
+        let places = [fold("C:\\Windows")];
+        assert!(delicate("c:\\windows\\x", &places));
+        assert!(!delicate("C:\\Windows2\\x", &places));
+        assert!(delicate("D:\\app\\Node_Modules\\x", &[]));
+    }
+
+    #[test]
+    fn removes_and_keeps_one() {
+        let t = Temp::new("remove");
+        for n in ["a", "b", "c"] {
+            t.file(n, "same");
+        }
+        let r = scan(&t.want(&[""]));
+        let o = run(&r, &set(&[(0, 0), (0, 2)]));
+        assert_eq!(o.removed, set(&[(0, 0), (0, 2)]));
+        assert!(o.left.is_empty() && o.stopped.is_none());
+        assert!(t.0.join("b").exists() && !t.0.join("a").exists());
+        assert!(r.without(&o.removed).groups.is_empty());
+        assert_eq!(r.without(&set(&[(0, 0)])).groups[0].copies.len(), 2);
+    }
+    #[test]
+    fn never_removes_the_last() {
+        let t = Temp::new("last");
+        t.file("a", "same");
+        t.file("b", "same");
+        let r = scan(&t.want(&[""]));
+        let o = run(&r, &set(&[(0, 0), (0, 1)]));
+        assert!(o.removed.is_empty() && o.left.len() == 2);
+        // The one that was to stay has gone since.
+        std::fs::remove_file(t.0.join("a")).unwrap();
+        let o = run(&r, &set(&[(0, 1)]));
+        assert!(o.removed.is_empty() && t.0.join("b").exists());
+    }
+    #[test]
+    fn changed_files_are_left_alone() {
+        let t = Temp::new("changed");
+        t.file("a", "same");
+        let b = t.file("b", "same");
+        let r = scan(&t.want(&[""]));
+        let when = std::fs::metadata(&b).unwrap().modified().unwrap();
+        t.file("b", "sama");
+        let f = File::options().write(true).open(&b).unwrap();
+        f.set_modified(when).unwrap(); // only its contents tell
+        drop(f);
+        for chosen in [(0, 0), (0, 1)] {
+            let o = run(&r, &set(&[chosen]));
+            assert!(o.removed.is_empty() && o.left.len() == 1);
+        }
+        t.file("b", "longer");
+        assert_eq!(
+            run(&r, &set(&[(0, 1)])).left[0].1,
+            "It has changed since the scan"
+        );
+    }
+    #[test]
+    fn the_same_file_is_no_copy() {
+        let t = Temp::new("link");
+        let a = t.file("a", "same");
+        let b = t.path("b");
+        std::fs::hard_link(&a, &b).unwrap();
+        let m = stat(&a).unwrap().mtime;
+        let r = Report {
+            groups: vec![Group {
+                size: 4,
+                copies: [&a, &b]
+                    .map(|p| Copy {
+                        path: p.clone(),
+                        modified: m,
+                        delicate: false,
+                    })
+                    .to_vec(),
+            }],
+            ..Default::default()
+        };
+        assert!(run(&r, &set(&[(0, 1)])).removed.is_empty());
+        // Even where files have no numbers, the one that stays can't be moved.
+        let _kept = hold(&r.groups[0].copies[0], 4, false).unwrap();
+        assert!(std::fs::remove_file(&a).is_err());
+    }
+    #[test]
+    fn failures_are_told() {
+        let t = Temp::new("fail");
+        t.file("a", "same");
+        t.file("b", "same");
+        let r = scan(&t.want(&[""]));
+        let go = |f: &dyn Fn(&str) -> Result<(), String>| {
+            remove(
+                &r.groups,
+                &set(&[(0, 1)]),
+                &AtomicBool::new(false),
+                &AtomicUsize::new(0),
+                f,
+            )
+        };
+        assert_eq!(go(&|_| Err("no".into())).left[0].1, "no");
+        assert_eq!(go(&|_| Ok(())).left[0].1, "Windows didn't move it");
+        // Someone is writing to it.
+        let _busy = File::options().append(true).open(t.0.join("b")).unwrap();
+        assert!(run(&r, &set(&[(0, 1)])).removed.is_empty());
+    }
+    #[test]
+    fn writes_csv() {
+        let r = Report {
+            groups: vec![group(&[("D:\\a,b", 0, false), ("D:\\c", 0, false)])],
+            ..Default::default()
+        };
+        let c = r.csv(&set(&[(0, 1)]));
+        assert!(c.contains("1,\"D:\\a,b\",10,") && c.trim_end().ends_with(",yes"));
+        assert_eq!(c.lines().count(), 3);
+    }
+    /// Leaves a small file in the Recycle Bin.
+    #[test]
+    #[ignore]
+    fn recycles_for_real() {
+        let t = Temp::new("bin");
+        t.file("a", "same");
+        t.file("b", "same");
+        let r = scan(&t.want(&[""]));
+        let s = crate::recycle::Shell::new();
+        let o = remove(
+            &r.groups,
+            &set(&[(0, 1)]),
+            &AtomicBool::new(false),
+            &AtomicUsize::new(0),
+            |p| s.recycle(p),
+        );
+        assert_eq!(o.removed.len(), 1, "{o:?}");
+        assert!(t.0.join("a").exists() && !t.0.join("b").exists());
+    }
+}

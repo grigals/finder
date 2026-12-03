@@ -126,7 +126,7 @@ fn switch(ui: &mut egui::Ui, on: &mut bool, name: &str) -> egui::Response {
 }
 
 /// A group of rows on a surface of its own.
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     let (fill, line) = if ui.visuals().dark_mode {
         (Color32::from_white_alpha(10), Color32::from_black_alpha(60))
     } else {
@@ -147,7 +147,7 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(8.0);
 }
 
-fn line(ui: &mut egui::Ui) {
+pub(super) fn line(ui: &mut egui::Ui) {
     let c = if ui.visuals().dark_mode {
         Color32::from_white_alpha(14)
     } else {
@@ -158,7 +158,7 @@ fn line(ui: &mut egui::Ui) {
 }
 
 /// One thing to choose: what it is on the left, the choice on the right.
-fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         ui.set_min_height(if more.is_empty() { 42.0 } else { 56.0 });
         let width = (ui.available_width() - 240.0).max(ui.available_width() * 0.45);
@@ -195,14 +195,14 @@ fn percent(ui: &mut egui::Ui, v: &mut u8, title: &str, more: &str) {
     });
 }
 
-fn heading(ui: &mut egui::Ui, t: &str) {
+pub(super) fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
     let bold = FontId::new(13.0, FontFamily::Name("bold".into()));
     ui.label(egui::RichText::new(t).font(bold));
     ui.add_space(2.0);
 }
 
-fn places(ui: &mut egui::Ui, v: &mut Vec<String>, add: &mut String, none: &str) {
+pub(super) fn places(ui: &mut egui::Ui, v: &mut Vec<String>, add: &mut String, none: &str) {
     card(ui, |ui| {
         if v.is_empty() {
             row(ui, none, "", |_| {});
@@ -583,7 +583,7 @@ impl Page {
     }
 }
 
-fn back(ui: &mut egui::Ui) -> bool {
+pub(super) fn back(ui: &mut egui::Ui) -> bool {
     crate::ui::icon_button(ui, symbol::BACK, "Back (Esc)", false).clicked()
 }
 

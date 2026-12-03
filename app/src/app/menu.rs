@@ -14,7 +14,12 @@ fn item(ui: &mut egui::Ui, on: bool, t: &str, key: &str) -> bool {
 }
 
 /// A dialog in the middle, with a title and a button to close it.
-fn window(ctx: &egui::Context, title: &str, open: &mut bool, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn window(
+    ctx: &egui::Context,
+    title: &str,
+    open: &mut bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
     let frame = egui::Frame::window(&ctx.global_style()).inner_margin(20.0);
     egui::Window::new(title)
         .title_bar(false)
@@ -261,7 +266,10 @@ impl App {
                 if item(ui, true, "Places to Index...", "") {
                     self.open_options(Tab::Places);
                 }
-                if item(ui, true, "Find Duplicate Files", "") {
+                if item(ui, true, "Find Duplicates in Folders...", "") {
+                    self.dialog = Some(Dialog::Duplicates);
+                }
+                if item(ui, true, "Duplicates Among Results", "") {
                     let t = self.text.trim().to_string();
                     if !t.to_lowercase().contains("dupecontent:") {
                         self.text = format!("dupecontent: {t}").trim().to_string();
@@ -406,7 +414,7 @@ impl App {
                     done |= ui.button("Close").clicked();
                 });
             }
-            Dialog::Options(_) => {}
+            Dialog::Options(_) | Dialog::Duplicates => {}
             Dialog::Ai { copied } => {
                 window(ctx, "Connect an AI", &mut open, |ui| {
                     ui.set_width(540.0);
