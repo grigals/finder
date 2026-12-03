@@ -17,6 +17,7 @@ mod duplicates;
 mod list;
 mod menu;
 mod options;
+mod pages;
 
 pub const FILTERS: [(&str, &str); 8] = [
     ("All files", ""),
@@ -55,9 +56,11 @@ enum Tab {
     General,
     Appearance,
     Glance,
-    Places,
-    Exclude,
-    Advanced,
+    Search,
+    Index,
+    Ai,
+    Help,
+    About,
 }
 
 enum Dialog {
@@ -73,12 +76,6 @@ enum Dialog {
     Organize,
     Options(options::Page),
     Duplicates,
-    Ai {
-        copied: Option<&'static str>,
-    },
-    Syntax,
-    Keys,
-    About,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,6 +143,8 @@ pub struct App {
     dragged: bool,
     quick_told: bool,
     news: Option<String>,
+    /// What came of looking for a newer version, when asked.
+    looked: Option<String>,
     hint_closed: bool,
     full_screen: bool,
     on_top: bool,
@@ -255,17 +254,20 @@ impl App {
             select_text: false,
             open_menu: args.dialog.as_deref() == Some("menu"),
             dialog: match args.dialog.as_deref() {
+                Some("find") => {
+                    let mut p = options::Page::new(Tab::General, &first);
+                    p.find = "size".into();
+                    Some(Dialog::Options(p))
+                }
                 Some("options") => page(Tab::General),
                 Some("appearance") => page(Tab::Appearance),
                 Some("glance") => page(Tab::Glance),
-                Some("places") => page(Tab::Places),
-                Some("exclude") => page(Tab::Exclude),
-                Some("advanced") => page(Tab::Advanced),
+                Some("search") => page(Tab::Search),
+                Some("places" | "exclude" | "index") => page(Tab::Index),
+                Some("ai") => page(Tab::Ai),
+                Some("syntax" | "keys" | "help") => page(Tab::Help),
+                Some("about") => page(Tab::About),
                 Some("duplicates" | "duplicates-confirm") => Some(Dialog::Duplicates),
-                Some("syntax") => Some(Dialog::Syntax),
-                Some("keys") => Some(Dialog::Keys),
-                Some("ai") => Some(Dialog::Ai { copied: None }),
-                Some("about") => Some(Dialog::About),
                 Some("bookmark") => Some(Dialog::Bookmark {
                     name: String::new(),
                 }),
@@ -289,6 +291,7 @@ impl App {
             dragged: false,
             quick_told: false,
             news: None,
+            looked: None,
             icons: Icons::new(ctx, egui::ViewportId::ROOT, large),
             hint_closed: false,
             full_screen: false,
@@ -529,6 +532,14 @@ impl App {
         }
     }
 
+    fn select_others(&mut self) {
+        if let Some(r) = &self.res {
+            let others = r.ids.iter().copied().filter(|i| !self.sel.contains(i));
+            self.sel = others.collect();
+            self.sel_bytes = None;
+        }
+    }
+
     fn export(&self) {
         let Some(r) = self.res.clone() else { return };
         let e = self.e.clone();
@@ -592,7 +603,9 @@ impl App {
             } else if hit(PLAIN, Key::Delete) {
                 self.act(Act::Delete);
             }
-            if hit(CTRL, Key::A) {
+            if hit(CTRL | SHIFT, Key::A) {
+                self.select_others();
+            } else if hit(CTRL, Key::A) {
                 self.select_all();
             }
         }
@@ -672,7 +685,9 @@ impl App {
                 self.sort_by(key);
             }
         }
-        if hit(CTRL, Key::D) {
+        if hit(CTRL | SHIFT, Key::D) {
+            self.dialog = Some(Dialog::Duplicates);
+        } else if hit(CTRL, Key::D) {
             self.dialog = Some(Dialog::Bookmark {
                 name: self.text.clone(),
             });
@@ -705,7 +720,7 @@ impl App {
             self.toggle_full(ctx);
         }
         if hit(PLAIN, Key::F1) {
-            self.dialog = Some(Dialog::Syntax);
+            self.open_options(Tab::Help);
         }
         if hit(CTRL, Key::Plus) || hit(CTRL, Key::Equals) {
             self.s.zoom = (self.s.zoom + 0.1).min(3.0);
@@ -822,10 +837,7 @@ impl App {
         if shell::restart_elevated(&self.text) {
             self.exit(ctx);
         } else {
-            self.notice = Some((
-                "Administrator rights weren't given; nothing changed".into(),
-                Instant::now(),
-            ));
+            self.say("Administrator rights weren't given; nothing changed");
         }
     }
 
@@ -980,14 +992,9 @@ impl eframe::App for App {
             match n {
                 update::News::Newer(v) => self.news = Some(v),
                 update::News::Latest if asked => {
-                    self.notice = Some(("This is the newest version".into(), Instant::now()))
+                    self.looked = Some("This is the newest version".into())
                 }
-                update::News::Unknown if asked => {
-                    self.notice = Some((
-                        "Couldn't find out whether there is a newer version".into(),
-                        Instant::now(),
-                    ))
-                }
+                update::News::Unknown if asked => self.looked = Some("Couldn't find out".into()),
                 _ => {}
             }
         }

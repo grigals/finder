@@ -1,5 +1,5 @@
 //! The options: a page of its own, where every change counts at once.
-use super::{App, Dialog, Tab};
+use super::{App, Dialog, Tab, pages};
 use crate::engine::Msg;
 use crate::keys::{self, Hotkey, OFF, SUGGESTED};
 use crate::settings::{self, Settings, Theme};
@@ -11,50 +11,132 @@ use eframe::egui::{
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
-const TABS: [(Tab, &str, &str, &str); 6] = [
+/// The pages: name, symbol, what it is about, and what can be found on it.
+const TABS: [(Tab, &str, &str, &str, &[&str]); 8] = [
     (
         Tab::General,
         "General",
         symbol::SETTINGS,
         "How Swiftfind starts and behaves",
+        &[
+            "Start with Windows",
+            "Keep running when the window is closed",
+            "Open with Win+Alt+Space",
+            "Look for a new version once a day",
+            "settings.json",
+        ],
     ),
     (
         Tab::Appearance,
         "Appearance",
         symbol::COLOR,
         "Colours, glass and size",
+        &[
+            "Theme",
+            "Size",
+            "Glass in this window",
+            "See-through",
+            "Compact rows",
+            "Striped rows",
+            "Preview pane",
+            "Filters below the search box",
+            "Status bar",
+            "Columns",
+        ],
+    ),
+    (
+        Tab::Search,
+        "Search",
+        symbol::FILTER,
+        "What matches, and how it is listed",
+        &[
+            "Match case",
+            "Match whole words",
+            "Match the whole path",
+            "Tell é from e",
+            "Regular expressions",
+            "Kind of files",
+            "Sort by",
+            "Folders first",
+            "Open with a single click",
+            "Remember searches",
+        ],
     ),
     (
         Tab::Glance,
         "Glance",
         symbol::SEARCH,
         "The quick search that opens over any program",
+        &[
+            "Keys",
+            "How many to list",
+            "Rows on show",
+            "Installed apps",
+            "See-through glass",
+        ],
     ),
     (
-        Tab::Places,
-        "Indexed places",
+        Tab::Index,
+        "Index",
         symbol::DRIVE,
-        "Where Swiftfind looks",
+        "Where Swiftfind looks, and what it leaves out",
+        &[
+            "All drives in this PC",
+            "USB drives",
+            "Other folders and network places",
+            "Hidden files and folders",
+            "System files and folders",
+            "Leave out",
+            "Rebuild the index",
+            "Administrator",
+            "Always start as administrator",
+        ],
     ),
     (
-        Tab::Exclude,
-        "Exclusions",
-        symbol::HIDE,
-        "What it leaves out",
+        Tab::Ai,
+        "AI tools",
+        symbol::LINK,
+        "Let an AI program find files for you",
+        &["Most AI programs", "Claude Code"],
     ),
     (
-        Tab::Advanced,
-        "Settings file",
-        symbol::FILE,
-        "Everything here, as text",
+        Tab::Help,
+        "Help",
+        symbol::HELP,
+        "Keyboard shortcuts and search syntax",
+        &["Keyboard shortcuts", "Search syntax"],
+    ),
+    (
+        Tab::About,
+        "About",
+        symbol::INFO,
+        "",
+        &["Updates", "For a report", "Crash reports"],
     ),
 ];
+
+/// The settings whose names contain the text, with their pages.
+fn look(text: &str) -> Vec<(Tab, &'static str, &'static str)> {
+    let t = text.trim().to_lowercase();
+    TABS.iter()
+        .flat_map(|p| p.4.iter().map(|n| (p.0, p.1, *n)))
+        .filter(|f| f.1.to_lowercase().contains(&t) || f.2.to_lowercase().contains(&t))
+        .collect()
+}
 
 /// What the page itself remembers while it is open.
 pub(super) struct Page {
     pub tab: Tab,
-    place: String,
-    exclude: String,
+    pub place: String,
+    pub exclude: String,
+    /// What is looked for among the settings, and in the help.
+    pub find: String,
+    pub help: String,
+    /// What was copied last.
+    pub copied: Option<&'static str>,
+    /// Asked to start again as administrator.
+    pub elevate: bool,
+    pub icon: Option<egui::TextureHandle>,
     auto: bool,
     /// Choosing keys, and what was wrong with the last ones.
     choosing: bool,
@@ -71,6 +153,11 @@ impl Page {
             tab,
             place: String::new(),
             exclude: String::new(),
+            find: String::new(),
+            help: String::new(),
+            copied: None,
+            elevate: false,
+            icon: None,
             auto: shell::starts_with_windows(),
             choosing: false,
             turned: false,
@@ -157,9 +244,31 @@ pub(super) fn line(ui: &mut egui::Ui) {
     ui.painter().hline(r.x_range(), r.center().y, (1.0, c));
 }
 
+/// The setting that was just found, for a moment.
+fn mark_id() -> egui::Id {
+    egui::Id::unique("found setting")
+}
+
+/// Brings a setting into view when it is the one that was found.
+fn found(ui: &egui::Ui, name: &str, r: egui::Rect) {
+    let Some((n, at)) = ui.data(|d| d.get_temp::<(&'static str, Instant)>(mark_id())) else {
+        return;
+    };
+    let age = at.elapsed().as_secs_f32();
+    if n != name || age > 2.0 {
+        return;
+    }
+    if age < 0.3 {
+        ui.scroll_to_rect(r, Some(Align::Center));
+    }
+    let c = accent(ui).gamma_multiply(0.25 * (1.0 - age / 2.0));
+    ui.painter().rect_filled(r.expand2(vec2(8.0, 0.0)), 5.0, c);
+    ui.ctx().request_repaint();
+}
+
 /// One thing to choose: what it is on the left, the choice on the right.
 pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
+    let all = ui.horizontal(|ui| {
         ui.set_min_height(if more.is_empty() { 42.0 } else { 56.0 });
         let width = (ui.available_width() - 240.0).max(ui.available_width() * 0.45);
         ui.allocate_ui_with_layout(
@@ -177,9 +286,10 @@ pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce
         );
         ui.with_layout(Layout::right_to_left(Align::Center), right);
     });
+    found(ui, title, all.response.rect);
 }
 
-fn toggle(ui: &mut egui::Ui, on: &mut bool, title: &str, more: &str) -> bool {
+pub(super) fn toggle(ui: &mut egui::Ui, on: &mut bool, title: &str, more: &str) -> bool {
     let mut changed = false;
     row(ui, title, more, |ui| {
         changed = switch(ui, on, title).changed();
@@ -198,7 +308,8 @@ fn percent(ui: &mut egui::Ui, v: &mut u8, title: &str, more: &str) {
 pub(super) fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
     let bold = FontId::new(13.0, FontFamily::Name("bold".into()));
-    ui.label(egui::RichText::new(t).font(bold));
+    let r = ui.label(egui::RichText::new(t).font(bold)).rect;
+    found(ui, t, r);
     ui.add_space(2.0);
 }
 
@@ -258,6 +369,12 @@ impl App {
         let mut s = self.s.clone();
         let wide = ui.available_width() > 640.0;
         let mut leave = ui.input(|i| i.key_pressed(Key::Escape)) && !page.choosing;
+        for text in [&mut page.find, &mut page.help] {
+            if leave && !text.is_empty() {
+                text.clear();
+                leave = false;
+            }
+        }
         if wide {
             egui::Panel::left("options")
                 .frame(egui::Frame::new().inner_margin(egui::Margin::same(12)))
@@ -266,9 +383,11 @@ impl App {
                 .show_separator_line(false)
                 .show(ui, |ui| {
                     leave |= back(ui);
-                    ui.add_space(10.0);
-                    for (t, name, icon, _) in TABS {
-                        if side(ui, page.tab == t, icon, name) {
+                    ui.add_space(6.0);
+                    page.finder(ui);
+                    ui.add_space(6.0);
+                    for (t, name, icon, _, _) in TABS {
+                        if side(ui, page.tab == t && page.find.is_empty(), icon, name) {
                             page.go(t);
                         }
                     }
@@ -287,17 +406,25 @@ impl App {
                 if !wide {
                     ui.horizontal_wrapped(|ui| {
                         leave |= back(ui);
-                        for (t, name, _, _) in TABS {
+                        for (t, name, _, _, _) in TABS {
                             if ui.selectable_label(page.tab == t, name).clicked() {
                                 page.go(t);
                             }
                         }
                     });
+                    page.finder(ui);
                     ui.add_space(8.0);
                 }
-                let (_, name, _, about) = TABS.into_iter().find(|t| t.0 == page.tab).unwrap();
+                if !page.find.trim().is_empty() {
+                    page.findings(ui);
+                    return;
+                }
+                let (_, name, _, about, _) = TABS.into_iter().find(|t| t.0 == page.tab).unwrap();
                 ui.label(egui::RichText::new(name).size(26.0));
-                ui.label(egui::RichText::new(about).weak());
+                if !about.is_empty() {
+                    ui.label(egui::RichText::new(about).weak());
+                }
+                self.notice_line(ui);
                 ui.add_space(10.0);
                 egui::ScrollArea::vertical()
                     .id_salt(name)
@@ -308,9 +435,11 @@ impl App {
                             Tab::General => self.general(ui, &mut s, &mut page),
                             Tab::Appearance => appearance(ui, &mut s),
                             Tab::Glance => self.glance(ui, &mut s, &mut page),
-                            Tab::Places => indexed(ui, &mut s, &mut page),
-                            Tab::Exclude => excluded(ui, &mut s, &mut page),
-                            Tab::Advanced => self.advanced(ui),
+                            Tab::Search => pages::searching(ui, &mut s),
+                            Tab::Index => self.indexed(ui, &mut s, &mut page),
+                            Tab::Ai => pages::ai(ui, &mut page),
+                            Tab::Help => pages::help(ui, &mut page),
+                            Tab::About => self.about(ui, &mut page),
                         }
                     });
             });
@@ -318,6 +447,10 @@ impl App {
             page.choose(false);
         }
         self.take(s);
+        if std::mem::take(&mut page.elevate) {
+            let ctx = ui.ctx().clone();
+            self.elevate(&ctx);
+        }
         if std::mem::take(&mut page.turned) {
             if page.choosing && self.popup.is_some() {
                 // The keys in use now would otherwise open Glance.
@@ -398,15 +531,8 @@ impl App {
                 "Keep running when the window is closed",
                 "Stays in the notification area, so Glance is always there",
             );
-            line(ui);
-            toggle(
-                ui,
-                &mut s.always_admin,
-                "Always start as administrator",
-                "Reads NTFS drives faster; Windows asks each time",
-            );
         });
-        heading(ui, "Searching");
+        heading(ui, "Shortcut");
         card(ui, |ui| {
             toggle(
                 ui,
@@ -414,10 +540,6 @@ impl App {
                 "Open with Win+Alt+Space",
                 "Brings up this window from any program",
             );
-            line(ui);
-            toggle(ui, &mut s.single_click, "Open with a single click", "");
-            line(ui);
-            toggle(ui, &mut s.keep_history, "Remember searches", "");
         });
         heading(ui, "Updates");
         card(ui, |ui| {
@@ -428,6 +550,8 @@ impl App {
                 "Asks github.com; nothing is downloaded",
             );
         });
+        heading(ui, "Settings file");
+        self.advanced(ui);
     }
 
     fn glance(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
@@ -579,7 +703,54 @@ impl Page {
 
     fn go(&mut self, t: Tab) {
         self.choose(false);
+        self.find.clear();
+        self.copied = None;
         self.tab = t;
+    }
+
+    /// The box that looks for a setting.
+    fn finder(&mut self, ui: &mut egui::Ui) {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.find)
+                .hint_text("Find a setting")
+                .margin(egui::Margin::symmetric(10, 6))
+                .desired_width(f32::INFINITY),
+        );
+    }
+
+    /// The settings that were found.
+    fn findings(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("Settings").size(26.0));
+        ui.add_space(10.0);
+        let v = look(&self.find);
+        if v.is_empty() {
+            ui.weak("Nothing found");
+            return;
+        }
+        let mut go = None;
+        egui::ScrollArea::vertical()
+            .id_salt("findings")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(760.0));
+                card(ui, |ui| {
+                    for (k, &(t, name, what)) in v.iter().enumerate() {
+                        if k > 0 {
+                            line(ui);
+                        }
+                        row(ui, what, name, |ui| {
+                            if ui.button("Show").clicked() {
+                                go = Some((t, what));
+                            }
+                        });
+                    }
+                });
+            });
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        if let Some((t, what)) = go.or(v.first().filter(|_| enter).map(|f| (f.0, f.2))) {
+            self.go(t);
+            ui.data_mut(|d| d.insert_temp(mark_id(), (what, Instant::now())));
+        }
     }
 }
 
@@ -669,54 +840,7 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
         line(ui);
         toggle(ui, &mut s.status_bar, "Status bar", "");
     });
-}
-
-fn indexed(ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-    heading(ui, "Drives");
-    card(ui, |ui| {
-        toggle(ui, &mut s.all_drives, "All drives in this PC", "");
-        line(ui);
-        if s.all_drives {
-            toggle(ui, &mut s.usb, "USB drives", "While they are plugged in");
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                ui.set_min_height(42.0);
-                ui.label("Only");
-                for d in shell::drives(s.usb) {
-                    let mut on = s.drives.contains(&d);
-                    if ui.toggle_value(&mut on, d.as_str()).changed() {
-                        s.drives.retain(|x| *x != d);
-                        if on {
-                            s.drives.push(d);
-                        }
-                    }
-                }
-            });
-        }
-    });
-    heading(ui, "Other folders and network places");
-    places(ui, &mut s.folders, &mut page.place, "None yet");
-    ui.label(egui::RichText::new("Places are read again when you leave this page.").weak());
-}
-
-fn excluded(ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-    card(ui, |ui| {
-        toggle(
-            ui,
-            &mut s.skip_hidden,
-            "Leave out hidden files and folders",
-            "",
-        );
-        line(ui);
-        toggle(
-            ui,
-            &mut s.skip_system,
-            "Leave out system files and folders",
-            "",
-        );
-    });
-    heading(ui, "Folders to leave out");
-    places(ui, &mut s.excluded, &mut page.exclude, "None yet");
+    pages::columns(ui, s);
 }
 
 /// What the popup needs to know, every frame.
@@ -733,9 +857,27 @@ mod tests {
     use crate::settings::Settings;
 
     #[test]
+    fn finds_settings() {
+        assert_eq!(look("compact")[0].2, "Compact rows");
+        assert!(look(" GLANCE ").iter().all(|f| f.0 == Tab::Glance));
+        assert!(look("no such setting").is_empty());
+        for (k, t) in TABS.iter().enumerate() {
+            assert!(!t.4.is_empty() && TABS[..k].iter().all(|o| o.0 != t.0));
+        }
+    }
+    /// Every setting that can be found is on its page.
+    #[test]
+    fn every_setting_is_there() {
+        let source = concat!(include_str!("options.rs"), include_str!("pages.rs"));
+        for n in TABS.iter().flat_map(|t| t.4) {
+            let quoted = format!("\"{n}\"");
+            assert!(source.matches(&quoted).count() > 1, "{n}");
+        }
+    }
+    #[test]
     fn only_the_options_are_taken() {
-        let mut d = Some(Dialog::About);
-        assert!(take_page(&mut d).is_none() && matches!(d, Some(Dialog::About)));
+        let mut d = Some(Dialog::Organize);
+        assert!(take_page(&mut d).is_none() && matches!(d, Some(Dialog::Organize)));
         let page = Page::new(Tab::General, &Settings::default());
         d = Some(Dialog::Options(page));
         assert!(take_page(&mut d).is_some() && d.is_none());

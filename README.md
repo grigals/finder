@@ -14,8 +14,7 @@ and not affiliated with voidtools.
 - Glass windows on Windows 11, as see-through as you like, in light and dark
 - Keeps the index up to date while it runs, and catches up quickly at the next start (NTFS change journal)
 - Picks up USB drives when they are plugged in, and lets go of them when you eject them
-- Finds duplicate files in chosen folders, and moves the ones you select to the Recycle Bin (**Tools > Find Duplicates
-  in Folders**)
+- Finds duplicate files in chosen folders, and moves the ones you select to the Recycle Bin (`Ctrl+Shift+D`)
 - Preview pane, and drag and drop to other programs
 - Command line search (`sfind`) and a built-in MCP server, so AI tools can search your files
 - Works without administrator rights; with them, it reads NTFS drives directly

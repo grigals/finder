@@ -375,6 +375,16 @@ impl App {
                 self.sort_by(key);
             }
             r.context_menu(|ui| {
+                ui.set_min_width(180.0);
+                for (t, desc) in [("Sort ascending", false), ("Sort descending", true)] {
+                    let on = self.s.sort == key && self.s.desc == desc;
+                    if ui.selectable_label(on, t).clicked() {
+                        self.s.sort = key;
+                        self.s.desc = desc;
+                    }
+                }
+                ui.checkbox(&mut self.s.folders_first, "Folders first");
+                ui.separator();
                 for c in self.s.columns.iter_mut().skip(1) {
                     ui.checkbox(&mut c.shown, title(c.key));
                 }
@@ -542,6 +552,7 @@ impl App {
                 &[
                     (Act::Rename, "Rename...", "F2"),
                     (Act::Delete, "Delete", "Del"),
+                    (Act::DeleteForever, "Delete Permanently", "Shift+Del"),
                 ],
                 &[(Act::Properties, "Properties", "Alt+Enter")],
             ];
@@ -552,6 +563,19 @@ impl App {
                 for (a, t, key) in g.iter() {
                     if ui.add(egui::Button::new(*t).shortcut_text(*key)).clicked() {
                         act = Some(*a);
+                    }
+                }
+            }
+            ui.separator();
+            for (t, key, all) in [
+                ("Select All", "Ctrl+A", true),
+                ("Invert Selection", "Ctrl+Shift+A", false),
+            ] {
+                if ui.add(egui::Button::new(t).shortcut_text(key)).clicked() {
+                    if all {
+                        self.select_all();
+                    } else {
+                        self.select_others();
                     }
                 }
             }
@@ -835,7 +859,7 @@ impl App {
                     }
                 }
                 if ui.button("All search options   (F1)").clicked() {
-                    self.dialog = Some(super::Dialog::Syntax);
+                    self.open_options(Tab::Help);
                 }
             },
         );
