@@ -10,20 +10,6 @@ pub fn new_window() {
     }
 }
 
-pub fn table_text(ui: &mut egui::Ui, id: &str, rows: &[(&str, &str)]) {
-    egui::Grid::new(id)
-        .num_columns(2)
-        .striped(true)
-        .spacing([24.0, 4.0])
-        .show(ui, |ui| {
-            for (a, b) in rows {
-                ui.monospace(*a);
-                ui.label(*b);
-                ui.end_row();
-            }
-        });
-}
-
 /// How much of a surface's own colour is left on glass: `usual` at 50, all of it at 0, little at 100.
 pub fn opacity(usual: f32, clear: u8) -> f32 {
     let t = clear.min(100) as f32 / 50.0;
@@ -185,8 +171,10 @@ pub mod symbol {
     pub const BACK: &str = "\u{e72b}";
     pub const COLOR: &str = "\u{e790}";
     pub const DRIVE: &str = "\u{eda2}";
-    pub const HIDE: &str = "\u{ed1a}";
-    pub const FILE: &str = "\u{e8a5}";
+    pub const FILTER: &str = "\u{e71c}";
+    pub const LINK: &str = "\u{e71b}";
+    pub const HELP: &str = "\u{e897}";
+    pub const INFO: &str = "\u{e946}";
     pub const UP: &str = "\u{e70e}";
     pub const DOWN: &str = "\u{e70d}";
 }
@@ -411,7 +399,7 @@ pub const SYNTAX: [(&str, &str); 37] = [
     ("> >= < <= a..b a;b", "Work with size, dates and numbers"),
 ];
 
-pub const KEYS: [(&str, &str); 20] = [
+pub const KEYS: [(&str, &str); 24] = [
     ("F10", "Menu"),
     ("Enter", "Open"),
     ("Ctrl+Enter", "Open the folder it is in"),
@@ -425,7 +413,7 @@ pub const KEYS: [(&str, &str); 20] = [
     ("Ctrl+Shift+C", "Copy full names"),
     ("F2, Del, Shift+Del", "Rename, delete, delete permanently"),
     ("Alt+Enter", "Properties"),
-    ("Ctrl+A", "Select all"),
+    ("Ctrl+A, Ctrl+Shift+A", "Select all, invert the selection"),
     (
         "Ctrl+I / B / U / M / R",
         "Case, whole word, path, diacritics, regex",
@@ -434,6 +422,10 @@ pub const KEYS: [(&str, &str); 20] = [
     ("Ctrl+D", "Add a bookmark"),
     ("Ctrl+S", "Export results"),
     ("Ctrl+P", "Options"),
+    ("Ctrl+Shift+D", "Find duplicate files"),
+    ("Ctrl+N", "New window"),
+    ("F1", "Help"),
+    ("F5", "Refresh"),
     ("Alt+P", "Preview"),
     ("Ctrl++, Ctrl+-, Ctrl+0", "Text size"),
     ("Ctrl+T, F11", "Always on top, full screen"),
