@@ -1,6 +1,7 @@
 name: Release
 
 # Push a tag such as v0.1.0 that matches the version in app/Cargo.toml.
+# One with a dash, such as v0.2.0-beta.1, becomes a pre-release.
 on:
   push:
     tags: ["v*"]
@@ -66,5 +67,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" swiftfind-*-windows-x64.zip swiftfind-*-setup.exe SHA256SUMS.txt \
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" "${pre[@]}" swiftfind-*-windows-x64.zip swiftfind-*-setup.exe SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Swiftfind $GITHUB_REF_NAME"
