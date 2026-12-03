@@ -129,9 +129,13 @@ cargo build --release
 cargo test
 ```
 
+```powershell
+cargo clippy --all-targets -- -D warnings
+```
+
 The first makes `swiftfind.exe` and `sfind.exe` in `app/target/release`.
 
-GitHub Actions builds and tests every push, and builds the installer. To publish a release, set the version in
+GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, set the version in
 `app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. Releases are not
 code-signed, so Windows may show a warning.
 
