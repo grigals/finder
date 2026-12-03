@@ -69,12 +69,14 @@ fn parts(v: &str) -> Option<Vec<u32>> {
     (1..=4).contains(&v.len()).then_some(v)
 }
 
+/// `b` may be a pre-release such as 0.2.0-beta.1, which comes before 0.2.0.
 fn newer(a: &str, b: &str) -> bool {
+    let (b, early) = b.split_once('-').map_or((b, false), |x| (x.0, true));
     match (parts(a), parts(b)) {
         (Some(mut a), Some(mut b)) => {
             a.resize(4, 0);
             b.resize(4, 0);
-            a > b
+            a > b || early && a == b
         }
         _ => false,
     }
@@ -157,6 +159,8 @@ mod tests {
     fn versions() {
         assert!(newer("0.2.0", "0.1.9") && newer("1.0", "0.9.9") && newer("0.10.0", "0.9.0"));
         assert!(!newer("0.1.0", "0.1.0") && !newer("0.1", "0.1.0") && !newer("x", "0.1.0"));
+        assert!(newer("0.2.0", "0.2.0-beta.1") && newer("0.3.0", "0.2.0-beta.1"));
+        assert!(!newer("0.1.0", "0.2.0-beta.1"));
         assert_eq!(tag(br#"{"tag_name":"v1.2.3"}"#).as_deref(), Some("1.2.3"));
         for bad in [
             &br#"{"tag_name":"v1.2\nOpen me"}"#[..],

@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::core::GUID;
 
 /// A COM object, let go of at the end.
-struct Object(*mut c_void);
+pub struct Object(pub *mut c_void);
 
 impl Drop for Object {
     fn drop(&mut self) {
@@ -28,7 +28,7 @@ impl Drop for Object {
 
 impl Object {
     /// The object's `n`th method.
-    unsafe fn method(&self, n: usize) -> *const c_void {
+    pub unsafe fn method(&self, n: usize) -> *const c_void {
         unsafe { *(*self.0.cast::<*const *const c_void>()).add(n) }
     }
 }
@@ -115,7 +115,7 @@ pub fn app_icon(item: &str, side: i32) -> Option<Icon> {
 }
 
 /// A shell item by its name, as the interface asked for.
-fn item(name: &str, iid: &GUID) -> Option<Object> {
+pub fn item(name: &str, iid: &GUID) -> Option<Object> {
     let mut o = std::ptr::null_mut();
     let r = unsafe {
         SHCreateItemFromParsingName(wide(name).as_ptr(), std::ptr::null_mut(), iid, &mut o)
