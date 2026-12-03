@@ -3,11 +3,10 @@ use super::{App, Dialog, Tab, pages};
 use crate::engine::Msg;
 use crate::keys::{self, Hotkey, OFF, SUGGESTED};
 use crate::settings::{self, Settings, Theme};
-use crate::ui::{accent, icon_font, shade, symbol};
+use crate::theme::{self, bold, pal};
+use crate::ui::{accent, symbol};
 use crate::{popup, shell, tray};
-use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontFamily, FontId, Key, Layout, Sense, vec2,
-};
+use eframe::egui::{self, Align, Key, Layout, Sense, vec2};
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
@@ -33,12 +32,15 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 8] = [
         "Colours, glass and size",
         &[
             "Theme",
+            "Colour",
             "Size",
             "Glass in this window",
             "See-through",
+            "Text size",
             "Compact rows",
             "Striped rows",
             "Preview pane",
+            "List at the side",
             "Filters below the search box",
             "Status bar",
             "Columns",
@@ -167,65 +169,13 @@ impl Page {
     }
 }
 
-/// A switch, as Windows draws it.
-fn switch(ui: &mut egui::Ui, on: &mut bool, name: &str) -> egui::Response {
-    let (r, mut resp) = ui.allocate_exact_size(vec2(40.0, 20.0), Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let value = *on;
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, name)
-    });
-    let t = ui.ctx().animate_bool(resp.id, *on);
-    let dark = ui.visuals().dark_mode;
-    let line = if dark {
-        Color32::from_gray(150)
-    } else {
-        Color32::from_gray(120)
-    };
-    let radius = r.height() / 2.0;
-    if *on {
-        ui.painter().rect_filled(r, radius, accent(ui));
-    } else {
-        ui.painter()
-            .rect_stroke(r, radius, (1.0, line), egui::StrokeKind::Inside);
-    }
-    let knob = match (*on, dark) {
-        (true, true) => Color32::BLACK,
-        (true, false) => Color32::WHITE,
-        _ => line,
-    };
-    let x = egui::lerp(r.left() + radius..=r.right() - radius, t);
-    let size = if resp.hovered() { 7.0 } else { 6.0 };
-    ui.painter()
-        .circle_filled(egui::pos2(x, r.center().y), size, knob);
-    if resp.has_focus() {
-        ui.painter().rect_stroke(
-            r.expand(2.0),
-            radius + 2.0,
-            (1.0, accent(ui)),
-            egui::StrokeKind::Outside,
-        );
-    }
-    resp
-}
-
 /// A group of rows on a surface of its own.
 pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let (fill, line) = if ui.visuals().dark_mode {
-        (Color32::from_white_alpha(10), Color32::from_black_alpha(60))
-    } else {
-        (
-            Color32::from_white_alpha(150),
-            Color32::from_black_alpha(18),
-        )
-    };
+    let p = pal(ui);
     egui::Frame::new()
-        .fill(fill)
-        .stroke((1.0, line))
-        .corner_radius(8.0)
+        .fill(p.card)
+        .stroke((1.0, p.line))
+        .corner_radius(12.0)
         .inner_margin(egui::Margin::symmetric(16, 4))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -235,11 +185,7 @@ pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 pub(super) fn line(ui: &mut egui::Ui) {
-    let c = if ui.visuals().dark_mode {
-        Color32::from_white_alpha(14)
-    } else {
-        Color32::from_black_alpha(14)
-    };
+    let c = pal(ui).line;
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(r.x_range(), r.center().y, (1.0, c));
 }
@@ -270,7 +216,7 @@ fn found(ui: &egui::Ui, name: &str, r: egui::Rect) {
 pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce(&mut egui::Ui)) {
     let all = ui.horizontal(|ui| {
         ui.set_min_height(if more.is_empty() { 42.0 } else { 56.0 });
-        let width = (ui.available_width() - 240.0).max(ui.available_width() * 0.45);
+        let width = (ui.available_width() - 300.0).max(ui.available_width() * 0.45);
         ui.allocate_ui_with_layout(
             vec2(width, ui.available_height()),
             Layout::top_down(Align::Min),
@@ -292,8 +238,7 @@ pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce
 pub(super) fn toggle(ui: &mut egui::Ui, on: &mut bool, title: &str, more: &str) -> bool {
     let mut changed = false;
     row(ui, title, more, |ui| {
-        changed = switch(ui, on, title).changed();
-        ui.label(egui::RichText::new(if *on { "On" } else { "Off" }).weak());
+        changed = theme::toggle(ui, on, title).changed();
     });
     changed
 }
@@ -301,14 +246,17 @@ pub(super) fn toggle(ui: &mut egui::Ui, on: &mut bool, title: &str, more: &str) 
 fn percent(ui: &mut egui::Ui, v: &mut u8, title: &str, more: &str) {
     row(ui, title, more, |ui| {
         ui.spacing_mut().slider_width = 130.0;
+        theme::slider(ui);
         ui.add(egui::Slider::new(v, 0..=100).suffix("%"));
     });
 }
 
 pub(super) fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
-    let bold = FontId::new(13.0, FontFamily::Name("bold".into()));
-    let r = ui.label(egui::RichText::new(t).font(bold)).rect;
+    let p = pal(ui);
+    let r = ui
+        .label(egui::RichText::new(t).font(bold(13.0)).color(p.dim))
+        .rect;
     found(ui, t, r);
     ui.add_space(2.0);
 }
@@ -360,6 +308,14 @@ fn take_page(d: &mut Option<Dialog>) -> Option<Page> {
     }
 }
 
+/// The room around what is on a page.
+pub(super) const PAGE: egui::Margin = egui::Margin {
+    left: 22,
+    right: 14,
+    top: 16,
+    bottom: 12,
+};
+
 impl App {
     /// Shown instead of the search while the options are open. True when it was.
     pub(super) fn options(&mut self, ui: &mut egui::Ui) -> bool {
@@ -367,7 +323,8 @@ impl App {
             return false;
         };
         let mut s = self.s.clone();
-        let wide = ui.available_width() > 640.0;
+        let room = ui.available_width();
+        let wide = room >= theme::SIDE_LEAST;
         let mut leave = ui.input(|i| i.key_pressed(Key::Escape)) && !page.choosing;
         for text in [&mut page.find, &mut page.help] {
             if leave && !text.is_empty() {
@@ -376,33 +333,32 @@ impl App {
             }
         }
         if wide {
-            egui::Panel::left("options")
-                .frame(egui::Frame::new().inner_margin(egui::Margin::same(12)))
-                .exact_size(200.0)
-                .resizable(false)
-                .show_separator_line(false)
-                .show(ui, |ui| {
-                    leave |= back(ui);
-                    ui.add_space(6.0);
+            let narrow = theme::side_narrow(s.side_narrow, room);
+            theme::side_panel("options", narrow).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                theme::side_button(ui, &mut s.side_narrow, room);
+                leave |= theme::nav(ui, symbol::BACK, "Back to search", None, false)
+                    .on_hover_text("Esc")
+                    .clicked();
+                ui.add_space(6.0);
+                if narrow {
+                    // Out of sight, it would keep hiding the page.
+                    page.find.clear();
+                } else {
                     page.finder(ui);
-                    ui.add_space(6.0);
-                    for (t, name, icon, _, _) in TABS {
-                        if side(ui, page.tab == t && page.find.is_empty(), icon, name) {
-                            page.go(t);
-                        }
+                    ui.add_space(8.0);
+                }
+                for (t, name, icon, _, _) in TABS {
+                    let on = page.tab == t && page.find.is_empty();
+                    if theme::nav(ui, icon, name, None, on).clicked() {
+                        page.go(t);
                     }
-                });
+                }
+            });
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin::same(16)))
+            .frame(self.paper(ui, wide).inner_margin(PAGE))
             .show(ui, |ui| {
-                ui.spacing_mut().button_padding = vec2(10.0, 5.0);
-                ui.spacing_mut().interact_size.y = 26.0;
-                let round = CornerRadius::same(5);
-                let w = &mut ui.visuals_mut().widgets;
-                for v in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-                    v.corner_radius = round;
-                }
                 if !wide {
                     ui.horizontal_wrapped(|ui| {
                         leave |= back(ui);
@@ -420,7 +376,7 @@ impl App {
                     return;
                 }
                 let (_, name, _, about, _) = TABS.into_iter().find(|t| t.0 == page.tab).unwrap();
-                ui.label(egui::RichText::new(name).size(26.0));
+                ui.label(egui::RichText::new(name).font(bold(22.0)));
                 if !about.is_empty() {
                     ui.label(egui::RichText::new(about).weak());
                 }
@@ -636,6 +592,7 @@ impl App {
                 "Fewer where the screen has no room",
                 |ui| {
                     ui.spacing_mut().slider_width = 130.0;
+                    theme::slider(ui);
                     ui.add(egui::Slider::new(&mut s.glance_rows, 3..=30));
                 },
             );
@@ -710,17 +667,13 @@ impl Page {
 
     /// The box that looks for a setting.
     fn finder(&mut self, ui: &mut egui::Ui) {
-        ui.add(
-            egui::TextEdit::singleline(&mut self.find)
-                .hint_text("Find a setting")
-                .margin(egui::Margin::symmetric(10, 6))
-                .desired_width(f32::INFINITY),
-        );
+        let width = ui.available_width();
+        theme::field(ui, &mut self.find, symbol::SEARCH, "Find a setting", width);
     }
 
     /// The settings that were found.
     fn findings(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("Settings").size(26.0));
+        ui.label(egui::RichText::new("Settings").font(bold(22.0)));
         ui.add_space(10.0);
         let v = look(&self.find);
         if v.is_empty() {
@@ -758,49 +711,27 @@ pub(super) fn back(ui: &mut egui::Ui) -> bool {
     crate::ui::icon_button(ui, symbol::BACK, "Back (Esc)", false).clicked()
 }
 
-fn side(ui: &mut egui::Ui, on: bool, icon: &str, name: &str) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-    if on || resp.hovered() || resp.has_focus() {
-        let a = if on { 18 } else { 9 };
-        ui.painter().rect_filled(r, 5.0, shade(ui, a));
-    }
-    if on {
-        let mark =
-            egui::Rect::from_center_size(egui::pos2(r.left() + 2.0, r.center().y), vec2(3.0, 16.0));
-        ui.painter().rect_filled(mark, 1.5, accent(ui));
-    }
-    ui.painter().text(
-        egui::pos2(r.left() + 22.0, r.center().y),
-        egui::Align2::CENTER_CENTER,
-        icon,
-        icon_font(15.0),
-        ui.visuals().text_color(),
-    );
-    ui.painter().text(
-        egui::pos2(r.left() + 40.0, r.center().y),
-        egui::Align2::LEFT_CENTER,
-        name,
-        FontId::proportional(14.0),
-        ui.visuals().text_color(),
-    );
-    resp.clicked()
-}
-
 fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
     card(ui, |ui| {
         row(ui, "Theme", "", |ui| {
-            // From the right.
-            for (t, n) in [
-                (Theme::System, "Same as Windows"),
-                (Theme::Dark, "Dark"),
+            let all = [
                 (Theme::Light, "Light"),
-            ] {
-                ui.selectable_value(&mut s.theme, t, n);
+                (Theme::Dark, "Dark"),
+                (Theme::System, "Same as Windows"),
+            ];
+            theme::segmented(ui, &mut s.theme, &all);
+        });
+        line(ui);
+        row(ui, "Colour", "Of what is chosen", |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (c, name) in theme::ACCENTS.into_iter().rev() {
+                if theme::swatch(ui, c, name, s.accent.eq_ignore_ascii_case(c)) {
+                    s.accent = c.into();
+                }
             }
         });
         line(ui);
-        row(ui, "Size", "", |ui| {
+        row(ui, "Size", "Everything in the window", |ui| {
             let mut p = (s.zoom * 100.0).round() as u32;
             if ui
                 .add(egui::DragValue::new(&mut p).range(50..=300).suffix("%"))
@@ -830,13 +761,29 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
     });
     heading(ui, "List");
     card(ui, |ui| {
+        row(ui, "Text size", "Of the results", |ui| {
+            super::list::text_size(ui, &mut s.text_size);
+        });
+        line(ui);
         toggle(ui, &mut s.compact, "Compact rows", "More of them at once");
         line(ui);
         toggle(ui, &mut s.stripes, "Striped rows", "");
         line(ui);
         toggle(ui, &mut s.preview, "Preview pane", "");
         line(ui);
-        toggle(ui, &mut s.filter_bar, "Filters below the search box", "");
+        toggle(
+            ui,
+            &mut s.side_list,
+            "List at the side",
+            "Kinds of files and bookmarks",
+        );
+        line(ui);
+        toggle(
+            ui,
+            &mut s.filter_bar,
+            "Filters below the search box",
+            "While there is no list at the side",
+        );
         line(ui);
         toggle(ui, &mut s.status_bar, "Status bar", "");
     });

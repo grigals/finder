@@ -19,6 +19,9 @@ pub enum Theme {
 /// The most results the quick search is asked for; beyond that the main window is the place to look.
 pub const MOST_RESULTS: usize = 100_000;
 
+pub const TEXT_SIZE: u8 = 14;
+pub const TEXT_SIZES: std::ops::RangeInclusive<u8> = 9..=28;
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Bookmark {
     pub name: String,
@@ -46,6 +49,8 @@ pub struct Settings {
     pub skip_hidden: bool,
     pub skip_system: bool,
     pub theme: Theme,
+    /// The colour of what is chosen, as #RRGGBB.
+    pub accent: String,
     pub zoom: f32,
     pub opts: Opts,
     pub filter: usize,
@@ -55,9 +60,15 @@ pub struct Settings {
     pub columns: Vec<Column>,
     pub status_bar: bool,
     pub filter_bar: bool,
+    /// Kinds of files and bookmarks, listed at the side.
+    pub side_list: bool,
+    /// Only their symbols.
+    pub side_narrow: bool,
     pub stripes: bool,
     /// Lower rows, so that more of them fit.
     pub compact: bool,
+    /// Of the text in the results.
+    pub text_size: u8,
     pub bookmarks: Vec<Bookmark>,
     pub history: Vec<String>,
     pub keep_history: bool,
@@ -98,6 +109,7 @@ impl Default for Settings {
             skip_hidden: false,
             skip_system: false,
             theme: Theme::Light,
+            accent: crate::theme::ACCENTS[0].0.into(),
             zoom: 1.0,
             opts: Opts::default(),
             filter: 0,
@@ -105,10 +117,10 @@ impl Default for Settings {
             desc: false,
             folders_first: true,
             columns: vec![
-                col(SortKey::Name, 300.0, true),
-                col(SortKey::Path, 330.0, true),
+                col(SortKey::Name, 290.0, true),
+                col(SortKey::Path, 310.0, true),
                 col(SortKey::Size, 90.0, true),
-                col(SortKey::Modified, 150.0, true),
+                col(SortKey::Modified, 140.0, true),
                 col(SortKey::Ext, 80.0, false),
                 col(SortKey::Type, 150.0, false),
                 col(SortKey::Created, 150.0, false),
@@ -116,8 +128,11 @@ impl Default for Settings {
             ],
             status_bar: true,
             filter_bar: true,
+            side_list: true,
+            side_narrow: false,
             stripes: false,
             compact: false,
+            text_size: TEXT_SIZE,
             bookmarks: vec![],
             history: vec![],
             keep_history: true,
@@ -228,6 +243,7 @@ impl Settings {
         }
         s.zoom = s.zoom.clamp(0.5, 3.0);
         s.clear = s.clear.min(100);
+        s.text_size = s.text_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());
         s.glance_clear = s.glance_clear.min(100);
         s.glance_results = s.glance_results.clamp(1, MOST_RESULTS);
         s.glance_rows = s.glance_rows.clamp(1, 100);

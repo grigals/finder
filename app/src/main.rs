@@ -25,6 +25,7 @@ mod same;
 mod search;
 mod settings;
 mod shell;
+mod theme;
 mod titlebar;
 mod tray;
 mod typist;
@@ -171,14 +172,15 @@ fn main() -> eframe::Result {
         mcp::serve(engine.clone(), args.pipe.clone());
     }
     let size = if shot {
-        [1000.0, 680.0]
+        [1120.0, 720.0]
     } else {
-        settings.window.unwrap_or([1000.0, 680.0])
+        settings.window.unwrap_or([1120.0, 720.0])
     };
     let mut vp = egui::ViewportBuilder::default()
         .with_title("Swiftfind")
         .with_inner_size(size)
         .with_min_inner_size([420.0, 240.0])
+        .with_decorations(false)
         .with_icon(app_icon());
     if !transient && !args.new_window {
         // The quick search needs a see-through window, which takes this for the first one too.

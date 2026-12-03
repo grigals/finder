@@ -71,13 +71,13 @@ pub fn bar(
     } else {
         Rect::from_min_size(pos2(at, r.center().y - 3.0), vec2(thumb, 6.0))
     };
-    let c = match (dark, resp.hovered() || resp.dragged()) {
-        (true, false) => 85,
-        (true, true) => 120,
-        (false, false) => 193,
-        (false, true) => 150,
+    let a = match (dark, resp.hovered() || resp.dragged()) {
+        (true, false) => 50,
+        (true, true) => 85,
+        (false, false) => 55,
+        (false, true) => 95,
     };
-    ui.painter().rect_filled(tr, 4.0, Color32::from_gray(c));
+    ui.painter().rect_filled(tr, 4.0, shade(ui, a));
 }
 
 /// Byte ranges of `name` to show in bold.
@@ -163,7 +163,25 @@ const ICONS: &str = "icons";
 
 /// Symbols from Windows' icon font.
 pub mod symbol {
-    pub const MENU: &str = "\u{e700}";
+    pub const LIST: &str = "\u{e700}";
+    pub const VIEW: &str = "\u{e8e9}";
+    pub const MORE: &str = "\u{e712}";
+    pub const CLOSE: &str = "\u{e8bb}";
+    pub const MINIMIZE: &str = "\u{e921}";
+    pub const MAXIMIZE: &str = "\u{e922}";
+    pub const RESTORE: &str = "\u{e923}";
+    pub const ALL: &str = "\u{e71d}";
+    pub const AUDIO: &str = "\u{e8d6}";
+    pub const PACKAGE: &str = "\u{e7b8}";
+    pub const DOCUMENT: &str = "\u{e8a5}";
+    pub const PROGRAM: &str = "\u{e7ac}";
+    pub const FOLDER: &str = "\u{e8b7}";
+    pub const PICTURE: &str = "\u{e8b9}";
+    pub const VIDEO: &str = "\u{e714}";
+    pub const BOOKMARK: &str = "\u{e734}";
+    pub const ADD: &str = "\u{e710}";
+    pub const COPIES: &str = "\u{e8c8}";
+    pub const BIN: &str = "\u{e74d}";
     pub const SEARCH: &str = "\u{e721}";
     pub const CLEAR: &str = "\u{e711}";
     pub const SETTINGS: &str = "\u{e713}";
@@ -184,11 +202,7 @@ pub fn icon_font(size: f32) -> FontId {
 }
 
 pub fn accent(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_rgb(96, 205, 255)
-    } else {
-        Color32::from_rgb(0, 95, 184)
-    }
+    crate::theme::pal(ui).accent
 }
 
 /// Black on light and white on dark, as faint as asked for.
@@ -202,7 +216,7 @@ pub fn shade(ui: &egui::Ui, a: u8) -> Color32 {
 
 /// A flat button with a symbol.
 pub fn icon_button(ui: &mut egui::Ui, icon: &str, tip: &str, on: bool) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
     paint_button(ui, r, &resp, icon, tip, on);
     resp.on_hover_text(tip)
 }
@@ -225,11 +239,13 @@ pub fn paint_button(
         _ if on => 12,
         _ => 0,
     };
-    ui.painter().rect_filled(r, 6.0, shade(ui, a));
+    ui.painter().rect_filled(r, 8.0, shade(ui, a));
     let c = if on {
         accent(ui)
-    } else {
+    } else if resp.hovered() {
         ui.visuals().text_color()
+    } else {
+        crate::theme::pal(ui).dim
     };
     ui.painter().text(
         r.center(),
@@ -264,7 +280,8 @@ pub fn fonts(ctx: &egui::Context, east_asian: bool) {
         }
     }
     for (n, file, fam) in [
-        ("ui-bold", "segoeuib.ttf", FontFamily::Name("bold".into())),
+        ("ui-bold", "seguisb.ttf", FontFamily::Name("bold".into())),
+        ("ui-heavy", "segoeuib.ttf", FontFamily::Name("heavy".into())),
         ("ui-plain", "segoeui.ttf", FontFamily::Proportional),
     ] {
         let mut list = fallback.clone();
@@ -290,55 +307,6 @@ pub fn fonts(ctx: &egui::Context, east_asian: bool) {
     }
     f.families.insert(FontFamily::Name(ICONS.into()), list);
     ctx.set_fonts(f);
-}
-
-pub fn styles(ctx: &egui::Context) {
-    ctx.all_styles_mut(|s| {
-        s.spacing.item_spacing = vec2(6.0, 4.0);
-        s.spacing.button_padding = vec2(10.0, 4.0);
-        s.spacing.interact_size.y = 24.0;
-        s.spacing.menu_margin = egui::Margin::same(6);
-        let v = &mut s.visuals;
-        let round = egui::CornerRadius::same(5);
-        for w in [
-            &mut v.widgets.noninteractive,
-            &mut v.widgets.inactive,
-            &mut v.widgets.hovered,
-            &mut v.widgets.active,
-            &mut v.widgets.open,
-        ] {
-            w.corner_radius = round;
-            w.expansion = 0.0;
-        }
-        v.menu_corner_radius = egui::CornerRadius::same(8);
-        v.window_corner_radius = egui::CornerRadius::same(10);
-        v.window_highlight_topmost = false;
-        v.slider_trailing_fill = true;
-        for (t, size) in [
-            (egui::TextStyle::Body, 13.0),
-            (egui::TextStyle::Button, 13.0),
-            (egui::TextStyle::Small, 11.0),
-            (egui::TextStyle::Heading, 18.0),
-        ] {
-            s.text_styles.insert(t, FontId::proportional(size));
-        }
-        s.animation_time = 0.05;
-        s.interaction.selectable_labels = false;
-    });
-    ctx.style_mut_of(egui::Theme::Light, |s| {
-        s.visuals.panel_fill = Color32::from_gray(243);
-        s.visuals.override_text_color = Some(Color32::from_gray(20));
-        s.visuals.weak_text_color = Some(Color32::from_gray(110));
-        s.visuals.selection.bg_fill = Color32::from_rgb(179, 212, 240);
-        s.visuals.text_edit_bg_color = Some(Color32::WHITE);
-    });
-    ctx.style_mut_of(egui::Theme::Dark, |s| {
-        s.visuals.panel_fill = Color32::from_gray(32);
-        s.visuals.override_text_color = Some(Color32::from_gray(225));
-        s.visuals.weak_text_color = Some(Color32::from_gray(145));
-        s.visuals.selection.bg_fill = Color32::from_rgb(24, 84, 116);
-        s.visuals.text_edit_bg_color = Some(Color32::from_gray(20));
-    });
 }
 
 pub const SYNTAX: [(&str, &str); 37] = [

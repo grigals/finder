@@ -4,9 +4,10 @@ use super::{App, FILTERS, title};
 use crate::engine::Msg;
 use crate::search::SortKey;
 use crate::settings::Settings;
-use crate::ui::{KEYS, SYNTAX, shade};
+use crate::theme::{self, Look, bold, pal};
+use crate::ui::{KEYS, SYNTAX, symbol};
 use crate::{glass, mcp, shell, update};
-use eframe::egui::{self, Align, FontFamily, FontId, Layout, TextureOptions, vec2};
+use eframe::egui::{self, Align, Layout, TextureOptions, vec2};
 use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -69,9 +70,7 @@ pub(super) fn searching(ui: &mut egui::Ui, s: &mut Settings) {
         });
         line(ui);
         row(ui, "Sort by", "Or click a column's heading", |ui| {
-            // From the right.
-            ui.selectable_value(&mut s.desc, true, "Descending");
-            ui.selectable_value(&mut s.desc, false, "Ascending");
+            theme::segmented(ui, &mut s.desc, &[(false, "Up"), (true, "Down")]);
             egui::ComboBox::from_id_salt("sort")
                 .width(120.0)
                 .selected_text(title(s.sort))
@@ -184,11 +183,7 @@ fn matching<'a>(
 }
 
 pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
-    ui.add(
-        egui::TextEdit::singleline(&mut page.help)
-            .hint_text("Find in help")
-            .desired_width(280.0),
-    );
+    theme::field(ui, &mut page.help, symbol::SEARCH, "Find in help", 300.0);
     ui.add_space(6.0);
     let mut any = false;
     for (name, rows) in [
@@ -351,15 +346,15 @@ impl App {
             });
             let icon = egui::Image::new(&*icon).fit_to_exact_size(vec2(72.0, 72.0));
             egui::Frame::new()
-                .fill(shade(ui, 8))
+                .fill(pal(ui).card)
+                .stroke((1.0, pal(ui).line))
                 .corner_radius(16.0)
                 .inner_margin(12.0)
                 .show(ui, |ui| ui.add(icon));
             ui.add_space(12.0);
             ui.vertical(|ui| {
                 ui.add_space(10.0);
-                let bold = FontId::new(28.0, FontFamily::Name("bold".into()));
-                ui.label(egui::RichText::new("Swiftfind").font(bold));
+                ui.label(egui::RichText::new("Swiftfind").font(bold(28.0)));
                 ui.label(egui::RichText::new(format!("Version {VERSION}")).size(14.0));
                 ui.weak("Finds files and folders by name, instantly. Written in Rust.");
             });
@@ -376,7 +371,7 @@ impl App {
                     if ui.button("Show").clicked() {
                         update::open_page();
                     }
-                } else if ui.button("Check for updates").clicked() {
+                } else if theme::button(ui, "", "Check for updates", Look::Primary, true) {
                     self.looked = Some("Looking...".into());
                     let c = ui.ctx().clone();
                     update::check(true, move || c.request_repaint());

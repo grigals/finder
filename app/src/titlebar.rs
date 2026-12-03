@@ -1,14 +1,14 @@
-//! Keeps the title bar in the program's own colours.
+//! Keeps the window's edge and glass in the program's own colours. The title bar itself is drawn in `theme`.
 //!
-//! Windows gives a new window the system's light or dark title bar, and the window library puts that back
-//! whenever any system setting changes. So it is set before the window is first shown, and again after anything
-//! that could have changed it.
+//! Windows gives a new window the system's light or dark look, and the window library puts that back whenever any
+//! system setting changes. So it is set before the window is first shown, and again after anything that could have
+//! changed it.
 use crate::keys;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::SeqCst};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT,
-    DWMWA_SYSTEMBACKDROP_TYPE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -28,7 +28,7 @@ unsafe extern "system" {
 static HWND_: AtomicIsize = AtomicIsize::new(0);
 static OLD: AtomicIsize = AtomicIsize::new(0);
 static DARK: AtomicBool = AtomicBool::new(false);
-static GLASS: AtomicBool = AtomicBool::new(false);
+static ROUND: AtomicBool = AtomicBool::new(false);
 static FIXED: AtomicBool = AtomicBool::new(false);
 static KNOWN: AtomicBool = AtomicBool::new(false);
 
@@ -51,7 +51,6 @@ pub fn set(dark: bool, fixed: bool) {
         return;
     }
     apply();
-    repaint();
 }
 
 fn apply() {
@@ -68,13 +67,14 @@ fn apply() {
         };
         SetWindowCompositionAttribute(h, &mut d);
         DwmSetWindowAttribute(h, 20, (&raw const on).cast(), 4);
-        // Dark glass takes on too much of what is behind the title bar; light keeps Windows' own.
-        let caption: u32 = if on != 0 && GLASS.load(SeqCst) {
-            0x0020_2020
-        } else {
-            DWMWA_COLOR_DEFAULT
-        };
-        DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR as _, (&raw const caption).cast(), 4);
+        let corner = DWMWCP_ROUND;
+        let round = DwmSetWindowAttribute(
+            h,
+            DWMWA_WINDOW_CORNER_PREFERENCE as _,
+            (&raw const corner).cast(),
+            4,
+        ) >= 0;
+        ROUND.store(round, SeqCst);
     }
 }
 
@@ -104,23 +104,28 @@ pub fn glass(on: bool) -> bool {
             (&raw const kind).cast(),
             4,
         ) >= 0;
-        let on = set && DwmExtendFrameIntoClientArea(h, &m) >= 0 && on;
-        GLASS.store(on, SeqCst);
-        apply();
-        on
+        set && DwmExtendFrameIntoClientArea(h, &m) >= 0 && on
     }
 }
 
-fn repaint() {
+/// Whether Windows rounds the window's corners.
+pub fn round() -> bool {
+    ROUND.load(SeqCst)
+}
+
+/// Without this Windows draws its own caption buttons into the glass. The window library puts the style back now and
+/// then, so call it in every frame.
+pub fn tidy() {
     let h = HWND_.load(SeqCst) as HWND;
     if h.is_null() {
         return;
     }
     unsafe {
-        // Text and background are recoloured together only when the active state is drawn afresh.
-        let active = GetForegroundWindow() == h;
-        SendMessageW(h, WM_NCACTIVATE, !active as usize, 0);
-        SendMessageW(h, WM_NCACTIVATE, active as usize, 0);
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        if style & WS_SYSMENU as isize == 0 {
+            return;
+        }
+        SetWindowLongPtrW(h, GWL_STYLE, style & !(WS_SYSMENU as isize));
         SetWindowPos(
             h,
             std::ptr::null_mut(),

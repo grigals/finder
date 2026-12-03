@@ -1,17 +1,17 @@
 //! The page that looks for duplicate files in chosen folders.
 use super::menu::window;
-use super::options::{back, card, heading, line, places, row};
+use super::options::{PAGE, back, card, heading, line, places, row};
 use super::{App, Dialog};
 use crate::duplicates::{
     At, Copy, Group, Keep, Outcome, Progress, Report, Want, choose, find, remove, tidy, usable,
 };
 use crate::preview::{Item, Preview};
 use crate::query::{AUDIO, DOC, PIC, VIDEO, ZIP};
-use crate::ui::{accent, shade};
+use crate::theme::{self, Look, bold, pal};
+use crate::ui::{accent, shade, symbol};
 use crate::{recycle, shell};
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Key, Layout, Rect, Sense, Vec2,
-    pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Rect, Sense, Vec2, pos2, vec2,
 };
 use parking_lot::Mutex;
 use std::collections::HashSet;
@@ -76,7 +76,7 @@ pub(super) struct Page {
     rows: Vec<(usize, Option<usize>)>,
     chosen: HashSet<At>,
     selected: Option<At>,
-    confirm: bool,
+    pub confirm: bool,
     said: Option<(String, Vec<(String, String)>)>,
     preview: Option<Preview>,
     /// For screenshots: choose some and ask at once.
@@ -286,9 +286,9 @@ impl Page {
                 });
                 ui.add_space(6.0);
                 if let Some(w) = &self.wrong {
-                    ui.colored_label(Color32::from_rgb(200, 60, 40), w);
+                    ui.colored_label(pal(ui).danger, w);
                 }
-                if ui.horizontal(|ui| primary(ui, "Scan", true)).inner {
+                if ui.horizontal(|ui| primary(ui, symbol::SEARCH, "Scan", true)).inner {
                     let ctx = ui.ctx().clone();
                     self.scan(&ctx);
                 }
@@ -371,7 +371,7 @@ impl Page {
 
     fn tools(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("New scan").clicked() {
+            if theme::button(ui, symbol::SEARCH, "New scan", Look::Quiet, true) {
                 self.now = Now::Asking;
             }
             let any = !self.report.groups.is_empty();
@@ -456,7 +456,11 @@ impl Page {
     fn copy(&mut self, ui: &mut egui::Ui, r: Rect, resp: egui::Response, group: &Group, at: At) {
         let c = &group.copies[at.1];
         let (folder, file) = parts(c);
-        let low = if at.1 + 1 == group.copies.len() { 8 } else { 0 };
+        let low = if at.1 + 1 == group.copies.len() {
+            10
+        } else {
+            0
+        };
         let round = CornerRadius {
             sw: low,
             se: low,
@@ -598,7 +602,7 @@ impl Page {
             .show(ui, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let some = !self.chosen.is_empty();
-                    if primary(ui, "Move to Recycle Bin...", some) {
+                    if primary(ui, symbol::BIN, "Move to Recycle Bin...", some) {
                         self.confirm = true;
                     }
                     ui.add_space(8.0);
@@ -637,7 +641,8 @@ impl Page {
                 .show(ui, |ui| {
                     egui::Frame::new()
                         .fill(surface(ui))
-                        .corner_radius(8.0)
+                        .stroke((1.0, pal(ui).line))
+                        .corner_radius(12.0)
                         .inner_margin(12.0)
                         .show(ui, |ui| {
                             ui.set_min_size(ui.available_size());
@@ -683,9 +688,8 @@ impl Page {
             }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                go = primary(ui, "Move", true);
-                let b = egui::Button::new("Cancel").min_size(vec2(90.0, 32.0));
-                no = ui.add(b).clicked();
+                go = primary(ui, "", "Move", true);
+                no = theme::button(ui, "", "Cancel", Look::Quiet, true);
             });
         });
         if go || no || !open {
@@ -699,43 +703,28 @@ impl Page {
 }
 
 fn surface(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_white_alpha(10)
-    } else {
-        Color32::from_white_alpha(150)
-    }
+    pal(ui).card
 }
 
 fn caution(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_rgb(252, 185, 80)
-    } else {
-        Color32::from_rgb(157, 93, 0)
-    }
+    pal(ui).warn
 }
 
 fn on_accent(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::BLACK
-    } else {
-        Color32::WHITE
-    }
+    pal(ui).on_accent()
 }
 
 /// The button that does what the page is for.
-fn primary(ui: &mut egui::Ui, text: &str, on: bool) -> bool {
-    let b = egui::Button::new(egui::RichText::new(text).color(on_accent(ui)))
-        .fill(accent(ui))
-        .min_size(vec2(90.0, 32.0));
-    ui.add_enabled(on, b).clicked()
+fn primary(ui: &mut egui::Ui, icon: &str, text: &str, on: bool) -> bool {
+    theme::button(ui, icon, text, Look::Primary, on)
 }
 
 /// The row above a group's copies.
 fn head(ui: &egui::Ui, r: Rect, g: &Group) {
     let r = Rect::from_min_max(r.min + vec2(0.0, 6.0), r.max);
     let round = CornerRadius {
-        nw: 8,
-        ne: 8,
+        nw: 10,
+        ne: 10,
         ..CornerRadius::ZERO
     };
     let p = ui.painter();
@@ -747,7 +736,7 @@ fn head(ui: &egui::Ui, r: Rect, g: &Group) {
         pos2(r.left() + 14.0, y),
         Align2::LEFT_CENTER,
         format!("{} copies", g.copies.len()),
-        FontId::new(13.0, FontFamily::Name("bold".into())),
+        bold(13.5),
         ui.visuals().text_color(),
     );
     p.text(
@@ -773,6 +762,13 @@ impl App {
             return false;
         }
         let ctx = ui.ctx().clone();
+        let beside = self.side(ui);
+        if !matches!(self.dialog, Some(Dialog::Duplicates)) {
+            // Another page was chosen just now.
+            ctx.request_repaint();
+            return false;
+        }
+        let frame = self.paper(ui, beside).inner_margin(PAGE);
         let page = &mut self.duplicates;
         page.receive(&ctx);
         let esc = !ctx.any_popup_open() && ui.input(|i| i.key_pressed(Key::Escape));
@@ -780,30 +776,27 @@ impl App {
         if esc {
             page.confirm = false;
         }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin::same(16)))
-            .show(ui, |ui| {
-                if page.confirm {
-                    ui.disable();
-                }
-                ui.spacing_mut().button_padding = vec2(10.0, 5.0);
-                ui.spacing_mut().interact_size.y = 26.0;
-                ui.horizontal(|ui| {
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            if page.confirm {
+                ui.disable();
+            }
+            ui.horizontal(|ui| {
+                if !beside {
                     leave |= back(ui);
-                    ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Duplicates").size(26.0));
-                });
-                ui.weak(match page.now {
-                    Now::Showing => page.summary(),
-                    _ => "Files with the same contents, in the folders you choose".into(),
-                });
-                ui.add_space(8.0);
-                match page.now {
-                    Now::Asking => page.asking(ui),
-                    Now::Showing => page.showing(ui),
-                    _ => page.working(ui),
                 }
+                ui.label(egui::RichText::new("Duplicates").font(bold(22.0)));
             });
+            ui.weak(match page.now {
+                Now::Showing => page.summary(),
+                _ => "Files with the same contents, in the folders you choose".into(),
+            });
+            ui.add_space(8.0);
+            match page.now {
+                Now::Asking => page.asking(ui),
+                Now::Showing => page.showing(ui),
+                _ => page.working(ui),
+            }
+        });
         if page.confirm {
             page.asks(&ctx);
         }

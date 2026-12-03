@@ -6,8 +6,8 @@ use crate::preview::{Item, Preview};
 use crate::query::Opts;
 use crate::search::{Order, SortKey};
 use crate::settings::{self, Settings, Theme};
-use crate::{Args, com, shell, titlebar, tray, ui, update};
-use eframe::egui::{self, Color32, Key, Modifiers};
+use crate::{Args, com, glass, shell, theme, titlebar, tray, ui, update};
+use eframe::egui::{self, Key, Modifiers};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -98,7 +98,7 @@ enum Act {
 /// How much of the window's own colour is left on glass. Dark needs more, or bright things behind it turn it a muddy
 /// grey.
 fn tint(dark: bool) -> f32 {
-    if dark { 0.76 } else { 0.5 }
+    if dark { 0.74 } else { 0.62 }
 }
 
 /// The settings file was changed by someone else.
@@ -119,6 +119,8 @@ pub struct App {
     cursor: usize,
     top: f64,
     left: f32,
+    /// How wide the columns are now; less than was chosen where there is no room.
+    widths: Vec<f32>,
     drag_from: Option<(f32, f64)>,
     reveal: bool,
     list_focus: bool,
@@ -128,10 +130,15 @@ pub struct App {
     duplicates: duplicates::Page,
     /// The menu is to open.
     open_menu: bool,
+    /// So is the list of ways to show results.
+    open_view: bool,
     notice: Option<(String, Instant)>,
     icons: Icons,
+    logo: egui::TextureHandle,
     preview: Option<Preview>,
     popup: Option<Arc<Popup>>,
+    /// Glance, drawn in this window for a picture of it.
+    posing: Option<Arc<Popup>>,
     hwnd: isize,
     /// Whether glass was asked for, and whether Windows gave it.
     glass: Option<(bool, bool)>,
@@ -166,7 +173,8 @@ impl App {
     ) -> App {
         let ctx = cc.egui_ctx.clone();
         ui::fonts(&ctx, false);
-        ui::styles(&ctx);
+        theme::choose(&settings.accent);
+        theme::styles(&ctx);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let c = ctx.clone();
         engine.set_wake(move || c.request_repaint());
@@ -213,6 +221,11 @@ impl App {
             let c = ctx.clone();
             update::check(false, move || c.request_repaint());
         }
+        let pose = args.screenshot.is_some() && args.quick.is_some();
+        let posing = pose.then(|| Popup::new(engine.clone(), &ctx));
+        if pose {
+            tray::QUICK_SHOWN.store(true, SeqCst);
+        }
         *popup::FIRST.lock() = args.quick.clone();
         if main {
             let c = ctx.clone();
@@ -247,11 +260,13 @@ impl App {
             cursor: 0,
             top: 0.0,
             left: 0.0,
+            widths: vec![],
             drag_from: None,
             reveal: false,
             list_focus: false,
             focus_search: true,
             select_text: false,
+            open_view: args.dialog.as_deref() == Some("view"),
             open_menu: args.dialog.as_deref() == Some("menu"),
             dialog: match args.dialog.as_deref() {
                 Some("find") => {
@@ -275,8 +290,14 @@ impl App {
             },
             duplicates,
             notice: None,
+            logo: {
+                const N: usize = 72;
+                let i = egui::ColorImage::from_rgba_unmultiplied([N, N], &glass::draw(N));
+                ctx.load_texture("logo", i, egui::TextureOptions::LINEAR)
+            },
             preview: None,
             popup,
+            posing,
             hwnd: hwnd.unwrap_or(0),
             glass: None,
             background: main && args.background,
@@ -772,8 +793,195 @@ impl App {
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
+    /// The search box, what was found, and the status bar.
+    fn search_page(&mut self, ui: &mut egui::Ui, beside: bool) {
+        let frame = |left, right, top, bottom| {
+            egui::Frame::new().inner_margin(egui::Margin {
+                left,
+                right,
+                top,
+                bottom,
+            })
+        };
+        egui::Panel::top("search")
+            .frame(frame(12, 12, 12, 8))
+            .show_separator_line(false)
+            .show(ui, |ui| self.search_row(ui, beside));
+        if self.s.status_bar {
+            egui::Panel::bottom("status")
+                .frame(frame(20, 20, 4, 8))
+                .show_separator_line(false)
+                .show(ui, |ui| self.status(ui));
+        }
+        if self.s.preview {
+            let item = self.single();
+            let mut p = self
+                .preview
+                .take()
+                .unwrap_or_else(|| Preview::new(ui.ctx().clone()));
+            let r = egui::Panel::right("preview")
+                .frame(frame(16, 16, 10, 8))
+                .show_separator_line(false)
+                .default_size(300.0)
+                .size_range(160.0..=900.0)
+                .show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    p.show(ui, item);
+                })
+                .response
+                .rect;
+            let line = theme::pal(ui).line;
+            ui.painter().vline(r.left(), r.y_range(), (1.0, line));
+            self.preview = Some(p);
+        }
+        egui::CentralPanel::default()
+            .frame(frame(6, 2, 0, if self.s.status_bar { 0 } else { 8 }))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.hint(ui);
+                self.table(ui);
+            });
+    }
+
     fn is_glass(&self) -> bool {
-        self.glass.is_some_and(|g| g.1)
+        self.glass.is_some_and(|g| g.1) || self.shot.is_some()
+    }
+
+    /// The window's own colour, its edge and its title bar.
+    fn window(&mut self, ui: &mut egui::Ui) {
+        let p = theme::pal(ui);
+        let all = ui.ctx().content_rect();
+        let base = if self.is_glass() {
+            let a = ui::opacity(tint(p.dark), self.s.clear);
+            theme::alpha(p.base, (a * 255.0) as u8)
+        } else {
+            p.base
+        };
+        if self.shot.is_some() {
+            theme::wallpaper(ui, all);
+        }
+        ui.painter().rect_filled(all, 0.0, base);
+        let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+        let round = titlebar::round() && !maximized && !self.full_screen && self.shot.is_none();
+        theme::glow(ui, all, if round { theme::ROUND } else { 0 });
+        if self.full_screen {
+            return;
+        }
+        let mut close = false;
+        egui::Panel::top("title")
+            .frame(egui::Frame::NONE)
+            .exact_size(theme::TITLE)
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                close = theme::title_bar(ui, ui.max_rect(), self.logo.id());
+            });
+        theme::resize_edges(ui, all);
+        if close {
+            ui.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// The panel a page is on, beside a list or alone.
+    fn paper(&self, ui: &egui::Ui, beside: bool) -> egui::Frame {
+        theme::panel(ui).outer_margin(egui::Margin {
+            left: if beside { 4 } else { 12 },
+            right: 12,
+            top: if self.full_screen { 12 } else { 0 },
+            bottom: 12,
+        })
+    }
+
+    /// Kinds of files, bookmarks and the other pages. False when there is no room for them.
+    fn side(&mut self, ui: &mut egui::Ui) -> bool {
+        let room = ui.available_width();
+        if !self.s.side_list || room < theme::SIDE_LEAST {
+            return false;
+        }
+        let narrow = theme::side_narrow(self.s.side_narrow, room);
+        let searching = self.dialog.is_none() || !matches!(self.dialog, Some(Dialog::Duplicates));
+        theme::side_panel("side", narrow).show(ui, |ui| {
+            if self.duplicates.confirm {
+                ui.disable();
+            }
+            ui.spacing_mut().item_spacing.y = 2.0;
+            theme::side_button(ui, &mut self.s.side_narrow, room);
+            egui::Panel::bottom("other pages")
+                .frame(egui::Frame::NONE)
+                .show_separator_line(false)
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    if theme::nav(ui, ui::symbol::COPIES, "Duplicates", None, !searching).clicked()
+                    {
+                        self.dialog = Some(Dialog::Duplicates);
+                    }
+                    if theme::nav(ui, ui::symbol::SETTINGS, "Options", None, false).clicked() {
+                        self.open_options(Tab::General);
+                    }
+                });
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| self.kinds(ui, searching));
+        });
+        true
+    }
+
+    fn kinds(&mut self, ui: &mut egui::Ui, searching: bool) {
+        use ui::symbol as s;
+        const ICONS: [&str; FILTERS.len()] = [
+            s::ALL,
+            s::AUDIO,
+            s::PACKAGE,
+            s::DOCUMENT,
+            s::PROGRAM,
+            s::FOLDER,
+            s::PICTURE,
+            s::VIDEO,
+        ];
+        theme::nav_heading(ui, "Categories");
+        for (k, f) in FILTERS.iter().enumerate() {
+            let on = searching && self.s.filter == k;
+            let n = on.then(|| shell::thousands(self.count() as u64));
+            if theme::nav(ui, ICONS[k], f.0, n, on).clicked() {
+                self.s.filter = k;
+                self.dialog = None;
+                self.focus_search = true;
+            }
+        }
+        ui.add_space(8.0);
+        theme::nav_heading(ui, "Bookmarks");
+        let mut pick = None;
+        for (k, b) in self.s.bookmarks.iter().enumerate() {
+            ui.push_id(k, |ui| {
+                // Its first letter tells it from the others where there is no room for its name.
+                let first: String = b
+                    .name
+                    .chars()
+                    .take(1)
+                    .flat_map(char::to_uppercase)
+                    .collect();
+                let icon = if theme::no_words(ui) {
+                    &first
+                } else {
+                    s::BOOKMARK
+                };
+                let on = searching && b.text == self.text && b.filter == self.s.filter;
+                if theme::nav(ui, icon, &b.name, None, on).clicked() {
+                    pick = Some(b.clone());
+                }
+            });
+        }
+        if let Some(b) = pick {
+            self.recall(b);
+            self.dialog = None;
+        }
+        if theme::nav(ui, s::ADD, "Add this search", None, false)
+            .on_hover_text("Ctrl+D")
+            .clicked()
+        {
+            self.dialog = Some(Dialog::Bookmark {
+                name: self.text.clone(),
+            });
+        }
     }
 
     /// The end of every frame.
@@ -911,6 +1119,10 @@ impl eframe::App for App {
             });
             raw.events.push(egui::Event::PointerGone);
         }
+        if self.shot.is_some() {
+            // Whoever is at the PC meanwhile isn't part of the picture.
+            raw.events.clear();
+        }
         let Some(t) = &mut self.typist else {
             return;
         };
@@ -949,14 +1161,22 @@ impl eframe::App for App {
         if self.popup.is_some() && self.glass.is_none_or(|g| g.0 != want_glass) {
             self.glass = Some((want_glass, titlebar::glass(want_glass)));
         }
-        let base = ui.visuals().panel_fill;
-        let base = if self.is_glass() {
-            base.gamma_multiply(ui::opacity(tint(ui.visuals().dark_mode), self.s.clear))
-        } else {
-            base
-        };
-        ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, base);
+        titlebar::tidy();
+        if theme::choose(&self.s.accent) {
+            theme::styles(&ctx);
+        }
+        self.window(ui);
         options::tell_glance(&self.s);
+        if let Some(p) = self.posing.clone() {
+            // A picture lists nothing from the PC it is taken on.
+            popup::APPS.store(false, SeqCst);
+            ctx.set_theme(preference(self.s.theme));
+            p.show(ui);
+            self.receive();
+            self.ask();
+            self.finish(&ctx);
+            return;
+        }
         if EDITED.swap(false, SeqCst) {
             self.reload();
         }
@@ -1019,71 +1239,10 @@ impl eframe::App for App {
             self.finish(&ctx);
             return;
         }
-        // The window itself is already painted.
-        let fill = Color32::TRANSPARENT;
-        let panel = |m: egui::Margin| egui::Frame::new().fill(fill).inner_margin(m);
-        egui::Panel::top("search")
-            .frame(panel(egui::Margin {
-                left: 8,
-                right: 8,
-                top: 8,
-                bottom: 8,
-            }))
-            .show_separator_line(false)
-            .show(ui, |ui| self.search_row(ui));
-        if self.s.status_bar {
-            egui::Panel::bottom("status")
-                .frame(panel(egui::Margin::symmetric(16, 4)))
-                .show_separator_line(false)
-                .show(ui, |ui| self.status(ui));
-        }
-        if self.s.preview {
-            let item = self.single();
-            let mut p = self
-                .preview
-                .take()
-                .unwrap_or_else(|| Preview::new(ctx.clone()));
-            egui::Panel::right("preview")
-                .frame(panel(egui::Margin {
-                    left: 0,
-                    right: 8,
-                    top: 0,
-                    bottom: if self.s.status_bar { 0 } else { 8 },
-                }))
-                .show_separator_line(false)
-                .default_size(300.0)
-                .size_range(160.0..=900.0)
-                .show(ui, |ui| {
-                    let dark = ui.visuals().dark_mode;
-                    let fill = if dark {
-                        Color32::from_white_alpha(10)
-                    } else {
-                        Color32::from_white_alpha(150)
-                    };
-                    egui::Frame::new()
-                        .fill(fill)
-                        .stroke((1.0, crate::ui::shade(ui, 20)))
-                        .corner_radius(8.0)
-                        .inner_margin(12.0)
-                        .show(ui, |ui| {
-                            ui.set_min_size(ui.available_size());
-                            p.show(ui, item);
-                        });
-                });
-            self.preview = Some(p);
-        }
+        let beside = self.side(ui);
         egui::CentralPanel::default()
-            .frame(panel(egui::Margin {
-                left: 8,
-                right: 8,
-                top: 0,
-                bottom: if self.s.status_bar { 0 } else { 8 },
-            }))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.hint(ui);
-                self.table(ui);
-            });
+            .frame(self.paper(ui, beside))
+            .show(ui, |ui| self.search_page(ui, beside));
         self.dialogs(&ctx);
         self.ask();
         if std::mem::take(&mut self.drag_files) {

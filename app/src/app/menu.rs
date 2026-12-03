@@ -2,8 +2,9 @@
 use super::{App, Dialog, Tab};
 use crate::settings::Bookmark;
 use crate::shell;
+use crate::theme::{self, Look, pal};
 use crate::ui::{icon_button, new_window, paint_button, symbol};
-use eframe::egui::{self, Align2, Color32, Key, pos2, vec2};
+use eframe::egui::{self, Align2, Key, pos2, vec2};
 
 fn item(ui: &mut egui::Ui, on: bool, t: &str, key: &str) -> bool {
     ui.add_enabled(on, egui::Button::new(t).shortcut_text(key))
@@ -30,7 +31,7 @@ pub(super) fn window(
         .frame(frame)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            ui.label(egui::RichText::new(title).size(20.0));
+            ui.label(egui::RichText::new(title).heading());
             // Beside the title, without making the dialog any wider.
             let edge = ui.max_rect();
             ui.add_space(10.0);
@@ -49,7 +50,7 @@ impl App {
     pub(super) fn menu(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let any = self.count() > 0;
-        let button = icon_button(ui, symbol::MENU, "Menu", false);
+        let button = icon_button(ui, symbol::MORE, "Menu (F10)", false);
         if std::mem::take(&mut self.open_menu) {
             egui::Popup::open_id(&ctx, egui::Popup::default_response_id(&button));
         }
@@ -126,10 +127,15 @@ impl App {
         let mut all = self.s.bookmarks.iter();
         let pick = all.find(|b| ui.button(&b.name).clicked()).cloned();
         if let Some(b) = pick {
-            self.text = b.text;
-            self.s.filter = b.filter;
-            self.s.opts = b.opts;
+            self.recall(b);
         }
+    }
+
+    pub(super) fn recall(&mut self, b: Bookmark) {
+        self.text = b.text;
+        self.s.filter = b.filter;
+        self.s.opts = b.opts;
+        self.focus_search = true;
     }
 
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
@@ -151,6 +157,7 @@ impl App {
                     ui.weak(path.as_str());
                     let mut out = egui::TextEdit::singleline(name)
                         .desired_width(f32::INFINITY)
+                        .margin(egui::Margin::symmetric(10, 7))
                         .show(ui);
                     if *first {
                         *first = false;
@@ -167,16 +174,17 @@ impl App {
                     }
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
                     if let Some(e) = error {
-                        ui.colored_label(Color32::from_rgb(200, 60, 40), e.as_str());
+                        ui.colored_label(pal(ui).danger, e.as_str());
                     }
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Rename").clicked() || enter {
+                        if theme::button(ui, "", "Rename", Look::Primary, true) || enter {
                             match shell::rename(path, name.trim()) {
                                 Ok(()) => done = true,
                                 Err(e) => *error = Some(e),
                             }
                         }
-                        done |= ui.button("Cancel").clicked();
+                        done |= theme::button(ui, "", "Cancel", Look::Quiet, true);
                     });
                 });
             }
@@ -184,13 +192,16 @@ impl App {
                 window(ctx, "Add to Bookmarks", &mut open, |ui| {
                     ui.set_width(360.0);
                     ui.label("Name");
-                    let r = ui.text_edit_singleline(name);
+                    let edit = egui::TextEdit::singleline(name).desired_width(f32::INFINITY);
+                    let r = ui.add(edit.margin(egui::Margin::symmetric(10, 7)));
                     if !r.has_focus() && !r.lost_focus() {
                         r.request_focus();
                     }
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if (ui.button("Add").clicked() || enter) && !name.trim().is_empty() {
+                        let add = theme::button(ui, "", "Add", Look::Primary, true);
+                        if (add || enter) && !name.trim().is_empty() {
                             self.s.bookmarks.push(Bookmark {
                                 name: name.trim().to_string(),
                                 text: self.text.clone(),
@@ -199,7 +210,7 @@ impl App {
                             });
                             done = true;
                         }
-                        done |= ui.button("Cancel").clicked();
+                        done |= theme::button(ui, "", "Cancel", Look::Quiet, true);
                     });
                 });
             }
@@ -221,7 +232,7 @@ impl App {
                     if self.s.bookmarks.is_empty() {
                         ui.weak("No bookmarks yet");
                     }
-                    done |= ui.button("Close").clicked();
+                    done |= theme::button(ui, "", "Close", Look::Quiet, true);
                 });
             }
             Dialog::Options(_) | Dialog::Duplicates => {}
