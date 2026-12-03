@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  # Used by the release workflow.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.99.1"
+  RUSTFLAGS: "-Ctarget-feature=+crt-static"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --component rustfmt --component clippy --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default $env:RUST_VERSION
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/swiftfind
+          cp target/release/swiftfind.exe target/release/sfind.exe ../LICENSE ../README.md dist/swiftfind/
+          python ../scripts/notices.py dist/swiftfind/THIRD-PARTY-LICENSES.txt
+
+      - name: Installer
+        run: |
+          $env:SWIFTFIND_FILES = "$PWD/dist/swiftfind"
+          cargo build --release --locked --features setup --bin setup
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          mkdir dist/setup
+          cp target/release/setup.exe dist/setup/swiftfind-setup.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swiftfind-setup
+          path: app/dist/setup
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swiftfind-windows-x64
+          path: app/dist/swiftfind
+          if-no-files-found: error
+          retention-days: 14
