@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
 /// The pages: name, symbol, what it is about, and what can be found on it.
-const TABS: [(Tab, &str, &str, &str, &[&str]); 8] = [
+const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
     (
         Tab::General,
         "General",
@@ -21,7 +21,6 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 8] = [
             "Start with Windows",
             "Keep running when the window is closed",
             "Open with Win+Alt+Space",
-            "Look for a new version once a day",
             "settings.json",
         ],
     ),
@@ -109,11 +108,28 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 8] = [
         &["Keyboard shortcuts", "Search syntax"],
     ),
     (
+        Tab::Updates,
+        "Updates",
+        symbol::SYNC,
+        "New versions from GitHub",
+        &[
+            "Check automatically",
+            "Include test versions",
+            "GitHub address",
+        ],
+    ),
+    (
         Tab::About,
         "About",
         symbol::INFO,
         "",
-        &["Updates", "For a report", "Crash reports"],
+        &[
+            "Source and releases",
+            "Index",
+            "Details for a report",
+            "Crash reports",
+            "License",
+        ],
     ),
 ];
 
@@ -139,6 +155,10 @@ pub(super) struct Page {
     /// Asked to start again as administrator.
     pub elevate: bool,
     pub icon: Option<egui::TextureHandle>,
+    /// Another page to show.
+    pub next: Option<Tab>,
+    /// The address for updates while it is written.
+    pub from: Option<String>,
     auto: bool,
     /// Choosing keys, and what was wrong with the last ones.
     choosing: bool,
@@ -160,6 +180,8 @@ impl Page {
             copied: None,
             elevate: false,
             icon: None,
+            next: None,
+            from: None,
             auto: shell::starts_with_windows(),
             choosing: false,
             turned: false,
@@ -395,10 +417,14 @@ impl App {
                             Tab::Index => self.indexed(ui, &mut s, &mut page),
                             Tab::Ai => pages::ai(ui, &mut page),
                             Tab::Help => pages::help(ui, &mut page),
+                            Tab::Updates => self.updates(ui, &mut s, &mut page),
                             Tab::About => self.about(ui, &mut page),
                         }
                     });
             });
+        if let Some(t) = page.next.take() {
+            page.go(t);
+        }
         if page.choosing && !ui.input(|i| i.focused) {
             page.choose(false);
         }
@@ -495,15 +521,6 @@ impl App {
                 &mut s.hotkey,
                 "Open with Win+Alt+Space",
                 "Brings up this window from any program",
-            );
-        });
-        heading(ui, "Updates");
-        card(ui, |ui| {
-            toggle(
-                ui,
-                &mut s.updates,
-                "Look for a new version once a day",
-                "Asks github.com; nothing is downloaded",
             );
         });
         heading(ui, "Settings file");

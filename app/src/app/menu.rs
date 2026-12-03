@@ -62,6 +62,9 @@ impl App {
             if item(ui, true, "Find duplicates", "Ctrl+Shift+D") {
                 self.dialog = Some(Dialog::Duplicates);
             }
+            if item(ui, true, "What takes up space", "Ctrl+Shift+S") {
+                self.dialog = Some(Dialog::Space);
+            }
             if item(ui, any, "Export results...", "Ctrl+S") {
                 self.export();
             }
@@ -235,7 +238,7 @@ impl App {
                     done |= theme::button(ui, "", "Close", Look::Quiet, true);
                 });
             }
-            Dialog::Options(_) | Dialog::Duplicates => {}
+            Dialog::Options(_) | Dialog::Duplicates | Dialog::Space => {}
         }
         if open && !done && !esc && self.dialog.is_none() {
             self.dialog = Some(d);

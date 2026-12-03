@@ -289,7 +289,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(format!("Swiftfind {v} is available."));
                         if ui.button("Show").clicked() {
-                            crate::update::open_page();
+                            crate::update::open_page(&self.s.update_from, &v);
                             self.news = None;
                         }
                         if ui.button("Not now").clicked() {

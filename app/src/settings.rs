@@ -82,6 +82,8 @@ pub struct Settings {
     pub hotkey: bool,
     pub always_admin: bool,
     pub single_click: bool,
+    /// The page about space shows blocks rather than a list.
+    pub space_map: bool,
     pub preview: bool,
     /// The keys that open Glance, the quick search.
     #[serde(rename = "glance_keys", alias = "quick")]
@@ -92,6 +94,10 @@ pub struct Settings {
     pub glance_apps: bool,
     pub glance_clear: u8,
     pub updates: bool,
+    /// Test versions count as updates too.
+    pub update_early: bool,
+    /// Where releases are, as owner/name on GitHub.
+    pub update_from: String,
     /// When updates were last looked for, in unix seconds.
     pub update_checked: u64,
     pub window: Option<[f32; 2]>,
@@ -142,6 +148,7 @@ impl Default for Settings {
             hotkey: false,
             always_admin: false,
             single_click: false,
+            space_map: false,
             preview: false,
             quick: SUGGESTED[0],
             glance_results: 50,
@@ -149,6 +156,8 @@ impl Default for Settings {
             glance_apps: true,
             glance_clear: 50,
             updates: true,
+            update_early: false,
+            update_from: crate::update::project().into(),
             update_checked: 0,
             window: None,
         }
@@ -241,6 +250,7 @@ impl Settings {
         for c in &mut s.columns {
             c.width = c.width.clamp(40.0, 3000.0);
         }
+        s.update_from = crate::update::address(&s.update_from).unwrap_or(usual.update_from);
         s.zoom = s.zoom.clamp(0.5, 3.0);
         s.clear = s.clear.min(100);
         s.text_size = s.text_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());

@@ -1,6 +1,6 @@
 //! The options' pages that are more than a few switches: searching, the index, AI tools, help and about.
 use super::options::{Page, card, heading, line, places, row, toggle};
-use super::{App, FILTERS, title};
+use super::{App, FILTERS, Looking, Tab, title};
 use crate::engine::Msg;
 use crate::search::SortKey;
 use crate::settings::Settings;
@@ -335,101 +335,211 @@ impl App {
         }
     }
 
-    pub(super) fn about(&mut self, ui: &mut egui::Ui, page: &mut Page) {
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let ctx = ui.ctx().clone();
-            let icon = page.icon.get_or_insert_with(|| {
-                const N: usize = 144;
-                let i = egui::ColorImage::from_rgba_unmultiplied([N, N], &glass::draw(N));
-                ctx.load_texture("about", i, TextureOptions::LINEAR)
-            });
-            let icon = egui::Image::new(&*icon).fit_to_exact_size(vec2(72.0, 72.0));
-            egui::Frame::new()
-                .fill(pal(ui).card)
-                .stroke((1.0, pal(ui).line))
-                .corner_radius(16.0)
-                .inner_margin(12.0)
-                .show(ui, |ui| ui.add(icon));
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.add_space(10.0);
-                ui.label(egui::RichText::new("Swiftfind").font(bold(28.0)));
-                ui.label(egui::RichText::new(format!("Version {VERSION}")).size(14.0));
-                ui.weak("Finds files and folders by name, instantly. Written in Rust.");
-            });
-        });
-        ui.add_space(14.0);
-        card(ui, |ui| {
-            let said = match (&self.news, &self.looked) {
-                (Some(v), _) => format!("Version {v} is available"),
-                (None, Some(t)) => t.clone(),
-                _ => "Asks github.com; nothing is downloaded".into(),
-            };
-            row(ui, "Updates", &said, |ui| {
-                if self.news.is_some() {
-                    if ui.button("Show").clicked() {
-                        update::open_page();
-                    }
-                } else if theme::button(ui, "", "Check for updates", Look::Primary, true) {
-                    self.looked = Some("Looking...".into());
-                    let c = ui.ctx().clone();
-                    update::check(true, move || c.request_repaint());
-                }
-            });
-        });
+    pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
+        let p = pal(ui);
+        let here = format!("Swiftfind {VERSION}");
+        let (icon, tint, said, more) = match (&self.news, self.looking) {
+            (_, Looking::Now) => (
+                symbol::SYNC,
+                p.dim,
+                "Looking for a new version".into(),
+                here,
+            ),
+            (Some(v), _) => (
+                symbol::DOWNLOAD,
+                p.accent_text(),
+                format!("Version {v} is available"),
+                format!("You have {VERSION}"),
+            ),
+            (None, Looking::Latest) => (
+                symbol::CHECK,
+                p.ok,
+                "You have the newest version".into(),
+                here,
+            ),
+            (None, Looking::Failed) => (
+                symbol::WARN,
+                p.warn,
+                "That didn't work".into(),
+                "No releases could be read at that address".into(),
+            ),
+            (None, Looking::No) => {
+                let more = match s.update_checked {
+                    0 => "Not checked yet".into(),
+                    t => format!(
+                        "Last checked {}",
+                        shell::date(t.min(u32::MAX as u64) as u32)
+                    ),
+                };
+                (symbol::SYNC, p.dim, here, more)
+            }
+        };
         card(ui, |ui| {
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(18.0, 4.0);
-                for (name, path) in [
-                    ("GitHub", String::new()),
-                    ("What's new", format!("/releases/tag/v{VERSION}")),
-                    ("Report a problem", "/issues".into()),
-                    ("License (MIT)", "/blob/main/LICENSE".into()),
-                ] {
-                    if ui.link(name).clicked() {
-                        shell::open_web(&format!("{PROJECT}{path}"));
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(46.0, 46.0), egui::Sense::hover());
+                ui.painter()
+                    .circle_filled(r.center(), 22.0, theme::alpha(tint, 40));
+                theme::icon_at(ui, r.center(), icon, 18.0, tint);
+                ui.add_space(4.0);
+                let room = (ui.available_width() - 150.0).max(100.0);
+                ui.allocate_ui_with_layout(vec2(room, 46.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(room);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space(3.0);
+                    ui.label(egui::RichText::new(said).font(bold(15.0)));
+                    ui.label(egui::RichText::new(more).size(12.0).weak());
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.looking == Looking::Now {
+                        ui.spinner();
+                    } else if let Some(v) = &self.news {
+                        if theme::button(ui, symbol::OPEN, "Open", Look::Primary, true) {
+                            update::open_page(&s.update_from, v);
+                        }
+                    } else if theme::button(ui, symbol::SYNC, "Check now", Look::Primary, true) {
+                        self.looking = Looking::Now;
+                        let c = ui.ctx().clone();
+                        update::check(&s.update_from, s.update_early, true, move || {
+                            c.request_repaint()
+                        });
                     }
+                });
+            });
+            ui.add_space(8.0);
+        });
+        card(ui, |ui| {
+            toggle(
+                ui,
+                &mut s.updates,
+                "Check automatically",
+                "Once a day, when Swiftfind starts",
+            );
+        });
+        let before = (s.update_early, s.update_from.clone());
+        card(ui, |ui| {
+            toggle(
+                ui,
+                &mut s.update_early,
+                "Include test versions",
+                "Newer, but less tried",
+            );
+        });
+        card(ui, |ui| {
+            let more = "Where releases are published, as owner/name";
+            row(ui, "GitHub address", more, |ui| {
+                let mut text = page.from.clone().unwrap_or_else(|| s.update_from.clone());
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut text)
+                        .hint_text("owner/name")
+                        .margin(egui::Margin::symmetric(10, 7))
+                        .desired_width(200.0),
+                );
+                let good = update::address(&text);
+                let (icon, tint) = if good.is_some() {
+                    (symbol::CHECK, p.ok)
+                } else {
+                    (symbol::WARN, p.warn)
+                };
+                let (at, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
+                theme::icon_at(ui, at.center(), icon, 14.0, tint);
+                if r.changed() {
+                    if let Some(g) = good {
+                        s.update_from = g;
+                    }
+                    page.from = Some(text);
+                } else if r.lost_focus() {
+                    page.from = None;
+                }
+            });
+            if s.update_from != update::project() {
+                line(ui);
+                row(ui, "Swiftfind's own address", update::project(), |ui| {
+                    if ui.button("Use it").clicked() {
+                        s.update_from = update::project().into();
+                        page.from = None;
+                    }
+                });
+            }
+        });
+        if before != (s.update_early, s.update_from.clone()) {
+            self.news = None;
+            self.looking = Looking::No;
+        }
+        ui.weak("Swiftfind only tells you. It downloads and installs nothing by itself.");
+    }
+
+    pub(super) fn about(&mut self, ui: &mut egui::Ui, page: &mut Page) {
+        card(ui, |ui| {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let ctx = ui.ctx().clone();
+                let icon = page.icon.get_or_insert_with(|| {
+                    const N: usize = 128;
+                    let i = egui::ColorImage::from_rgba_unmultiplied([N, N], &glass::draw(N));
+                    ctx.load_texture("about", i, TextureOptions::LINEAR)
+                });
+                ui.add(egui::Image::new(&*icon).fit_to_exact_size(vec2(56.0, 56.0)));
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("Swiftfind").font(bold(24.0)));
+                    let what = format!("Version {VERSION}  ·  a fast file search for Windows");
+                    ui.add(egui::Label::new(egui::RichText::new(what).weak()).wrap());
+                });
+            });
+            ui.add_space(10.0);
+        });
+        let web = |ui: &mut egui::Ui, path: &str| {
+            if theme::button(ui, symbol::OPEN, "Open", Look::Quiet, true) {
+                shell::open_web(&format!("{PROJECT}{path}"));
+            }
+        };
+        card(ui, |ui| {
+            let at = PROJECT.trim_start_matches("https://");
+            row(ui, "Source and releases", at, |ui| web(ui, ""));
+        });
+        card(ui, |ui| {
+            let n = self.e.index.read().alive as u64;
+            let said = format!("{} files and folders", shell::thousands(n));
+            row(ui, "Index", &said, |ui| {
+                if theme::button(ui, symbol::DRIVE, "Show", Look::Quiet, true) {
+                    page.next = Some(Tab::Index);
                 }
             });
         });
-        heading(ui, "Details");
         card(ui, |ui| {
-            let mut v = self.index_facts();
-            v.push(("Program memory", shell::big_size(shell::memory())));
-            let admin = if shell::elevated() { "Yes" } else { "No" };
-            v.push(("Administrator", admin.into()));
-            facts(ui, &v);
+            row(ui, "Report a problem", "On GitHub", |ui| web(ui, "/issues"));
             line(ui);
-            row(
-                ui,
-                "For a report",
-                "Nothing here names your files, drives or folders",
-                |ui| {
-                    let done = page.copied == Some("details");
-                    if ui
-                        .button(if done { "Copied" } else { "Copy details" })
-                        .clicked()
-                    {
-                        shell::copy_text(&details(&v));
-                        page.copied = Some("details");
-                    }
-                },
-            );
+            let more = "Nothing in them names your files, drives or folders";
+            row(ui, "Details for a report", more, |ui| {
+                let done = page.copied == Some("details");
+                let (icon, word) = if done {
+                    (symbol::CHECK, "Copied")
+                } else {
+                    (symbol::COPIES, "Copy")
+                };
+                if theme::button(ui, icon, word, Look::Quiet, true) {
+                    let mut v = self.index_facts();
+                    v.push(("Program memory", shell::big_size(shell::memory())));
+                    let admin = if shell::elevated() { "Yes" } else { "No" };
+                    v.push(("Administrator", admin.into()));
+                    shell::copy_text(&details(&v));
+                    page.copied = Some("details");
+                }
+            });
             if let Some(d) = crate::crash::dir().filter(|d| d.exists()) {
                 line(ui);
-                row(
-                    ui,
-                    "Crash reports",
-                    "They can contain file names; check them before sharing",
-                    |ui| {
-                        if ui.button("Open folder").clicked() {
-                            shell::explore(&d.to_string_lossy());
-                        }
-                    },
-                );
+                let more = "They can contain file names; check them before sharing";
+                row(ui, "Crash reports", more, |ui| {
+                    if theme::button(ui, symbol::FOLDER, "Open folder", Look::Quiet, true) {
+                        shell::explore(&d.to_string_lossy());
+                    }
+                });
             }
+            line(ui);
+            row(ui, "License", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
         });
     }
 

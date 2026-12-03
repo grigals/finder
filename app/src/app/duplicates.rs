@@ -763,11 +763,6 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let beside = self.side(ui);
-        if !matches!(self.dialog, Some(Dialog::Duplicates)) {
-            // Another page was chosen just now.
-            ctx.request_repaint();
-            return false;
-        }
         let frame = self.paper(ui, beside).inner_margin(PAGE);
         let page = &mut self.duplicates;
         page.receive(&ctx);

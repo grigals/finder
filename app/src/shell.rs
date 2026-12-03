@@ -68,6 +68,23 @@ pub fn volume(drive: &str) -> (String, u32) {
     (text(&fs), serial)
 }
 
+/// How much is free on a drive, and how much it holds; `None` for anything but a drive.
+pub fn room(drive: &str) -> Option<(u64, u64)> {
+    if drive.len() != 2 || !drive.ends_with(':') {
+        return None;
+    }
+    let (mut all, mut free) = (0, 0);
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide(&format!("{drive}\\")).as_ptr(),
+            std::ptr::null_mut(),
+            &mut all,
+            &mut free,
+        )
+    };
+    (ok != 0).then_some((free, all))
+}
+
 // ---- starting with Windows ----
 
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
