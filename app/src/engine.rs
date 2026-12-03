@@ -625,10 +625,13 @@ impl Updater {
             return false;
         };
         // Folders inside a new folder are read along with it.
-        let mut fresh: Vec<String> = journal::below(&root, &ch.fresh)
-            .into_iter()
-            .filter(|p| !p.is_empty())
-            .collect();
+        let (Some(fresh), Some(dirty)) = (
+            journal::below(&root, &ch.fresh),
+            journal::below(&root, &ch.dirty),
+        ) else {
+            return false;
+        };
+        let mut fresh: Vec<String> = fresh.into_iter().filter(|p| !p.is_empty()).collect();
         fresh.sort_by_key(|p| p.matches('\\').count());
         let mut tops: HashSet<String> = HashSet::new();
         let inside = |tops: &HashSet<String>, p: &str| {
@@ -639,7 +642,7 @@ impl Updater {
                 tops.insert(p);
             }
         }
-        let dirty: Vec<String> = journal::below(&root, &ch.dirty)
+        let dirty: Vec<String> = dirty
             .into_iter()
             .filter(|p| !tops.contains(p) && !inside(&tops, p))
             .collect();
@@ -1038,9 +1041,49 @@ mod tests {
     /// Changes made while the program is closed are found at the next start without reading everything again.
     #[test]
     fn catches_up_after_a_restart() {
+        let plain = |d: &std::path::Path| {
+            let full = std::fs::canonicalize(d).unwrap();
+            full.to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_string()
+        };
+        catches_up("plain", plain);
+    }
+
+    /// The journal only knows full names, whatever the folder was called when it was chosen.
+    #[test]
+    fn catches_up_by_a_short_name() {
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        catches_up("short", |d| {
+            let w = walk::wide(&d.to_string_lossy());
+            let mut b = [0u16; 1024];
+            // Drives without short names give the usual one.
+            let n = unsafe { GetShortPathNameW(w.as_ptr(), b.as_mut_ptr(), b.len() as u32) };
+            String::from_utf16_lossy(&b[..n as usize])
+        });
+    }
+
+    #[test]
+    fn catches_up_through_a_link() {
+        let link = std::cell::RefCell::new(std::path::PathBuf::new());
+        catches_up("link", |d| {
+            let l = d.with_extension("link");
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([&l, d])
+                .output()
+                .unwrap();
+            assert!(made.status.success());
+            link.replace(l.clone());
+            l.to_string_lossy().into_owned()
+        });
+        std::fs::remove_dir(link.into_inner()).unwrap();
+    }
+
+    fn catches_up(kind: &str, named: impl Fn(&std::path::Path) -> String) {
         let dir = std::env::var_os("SWIFTFIND_TEST_DIR")
             .map_or_else(std::env::temp_dir, Into::into)
-            .join(format!("swiftfind-restart-{}", std::process::id()));
+            .join(format!("swiftfind-restart-{kind}-{}", std::process::id()));
         let db = dir.with_extension("db");
         for d in ["keep", "gone/deep", "old name/in", "swap a", "swap b"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -1055,7 +1098,7 @@ mod tests {
         ] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
-        let root = dir.to_string_lossy().into_owned();
+        let root = named(&dir);
         let open = || {
             let s = Settings {
                 all_drives: false,

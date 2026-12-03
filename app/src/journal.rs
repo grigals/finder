@@ -170,18 +170,24 @@ fn records(b: &[u8], out: &mut Changes) -> Option<i64> {
 }
 
 /// The places of those folders below `root`, as paths relative to it ("" is the root itself).
-/// Folders that are gone are left out: their own parents changed too.
-pub fn below(root: &str, ids: &HashSet<u128>) -> Vec<String> {
-    let Some(d) = drive(root) else { return vec![] };
-    let Some(hint) = open_dir(d, 0) else {
-        return vec![];
-    };
-    let base: Vec<String> = root[2..]
+/// Folders that are gone are left out: their own parents changed too. `None` when the root can't be told.
+pub fn below(root: &str, ids: &HashSet<u128>) -> Option<Vec<String>> {
+    let d = drive(root)?;
+    let hint = open_dir(d, 0)?;
+    // The root may have been given by a short name or through a link, but these paths have neither.
+    let top = open_dir(root, 0)?;
+    let mut i = BY_HANDLE_FILE_INFORMATION::default();
+    let known = unsafe { GetFileInformationByHandle(top.0, &mut i) } != 0;
+    if !known || i.dwVolumeSerialNumber != shell::volume(d).1 {
+        return None;
+    }
+    let base: Vec<String> = final_path(&top)?
         .split('\\')
         .filter(|p| !p.is_empty())
         .map(str::to_lowercase)
         .collect();
-    ids.iter()
+    let found = ids
+        .iter()
         .filter_map(|&id| {
             let p = path(&hint, id)?;
             let parts: Vec<&str> = p.split('\\').filter(|p| !p.is_empty()).collect();
@@ -189,7 +195,8 @@ pub fn below(root: &str, ids: &HashSet<u128>) -> Vec<String> {
                 && base.iter().zip(&parts).all(|(a, b)| *a == b.to_lowercase());
             inside.then(|| parts[base.len()..].join("\\"))
         })
-        .collect()
+        .collect();
+    Some(found)
 }
 
 /// A folder's path on its drive, without the drive letter.
@@ -222,7 +229,11 @@ fn path(hint: &Handle, id: u128) -> Option<String> {
     if h == INVALID_HANDLE_VALUE {
         return None;
     }
-    let h = Handle(h);
+    final_path(&Handle(h))
+}
+
+/// Where something really is on its drive, without the drive letter.
+fn final_path(h: &Handle) -> Option<String> {
     let mut b = vec![0u16; 1024];
     loop {
         let n = unsafe {
@@ -358,10 +369,10 @@ mod tests {
             std::fs::write(dir.join("old\\x.txt"), "x").unwrap();
             std::fs::create_dir(dir.join("new")).unwrap();
             let ch = since(&c).unwrap();
-            let mut dirty = below(&root, &ch.dirty);
+            let mut dirty = below(&root, &ch.dirty).unwrap();
             dirty.sort();
             assert_eq!(dirty, ["", "old"]);
-            assert_eq!(below(&root, &ch.fresh), ["new"]);
+            assert_eq!(below(&root, &ch.fresh).unwrap(), ["new"]);
             let stale = Cursor {
                 journal: c.journal ^ 1,
                 ..c
