@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag such as v0.1.0 that matches the version in app/Cargo.toml.
+# Push a tag such as v0.1.0 that matches the version in app/Cargo.toml, on a commit of main whose CI has passed.
 # One with a dash, such as v0.2.0-beta.1, becomes a pre-release.
+# Nothing is compiled here: the installer is the one that CI on main built and tested for that commit.
 on:
   push:
     tags: ["v*"]
@@ -25,24 +26,35 @@ jobs:
             exit 1
           fi
 
-  build:
-    needs: check
-    uses: ./.github/workflows/ci.yml
-
   publish:
-    needs: build
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
     steps:
-      # Only the installer is published; it holds the program's files.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: swiftfind-setup
-          path: setup
+      # Only the installer is published; it holds the program's files. CI keeps it for 14 days.
+      - name: Take the installer from CI on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA"               --limit 20 --json databaseId,status,conclusion,event               --jq "[.[] | select(.event == \"push\" or .event == \"workflow_dispatch\")] | $1"
+          }
+          # A tag pushed right after the merge may come before CI on main has finished.
+          for id in $(runs 'map(select(.status != "completed")) | .[].databaseId'); do
+            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+          done
+          id=$(runs 'map(select(.conclusion == "success")) | .[0].databaseId // empty')
+          if [ -z "$id" ]; then
+            echo "::error::CI on main has not passed for $GITHUB_SHA. Tag a commit of main whose CI passed, or start CI on main by hand (Actions, CI, Run workflow), then push the tag again."
+            exit 1
+          fi
+          echo "Installer from CI run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" --name swiftfind-setup --dir setup
 
       - name: Name and checksum
         run: |

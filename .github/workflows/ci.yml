@@ -8,8 +8,6 @@ on:
   pull_request:
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
   workflow_dispatch:
-  # Used by the release workflow.
-  workflow_call:
 
 # A new push to a pull request stops the run of the push before it.
 concurrency:
