@@ -1,0 +1,32 @@
+# Per-app settings for grigals/app-standards. The only shared-setup file that differs between apps.
+standards = "v1.0.1"
+
+[app]
+name = "Swiftfind"
+crate = "swiftfind"
+exe = "swiftfind.exe"
+installed_exe = "swiftfind.exe"
+repo = "grigals/swiftfind"
+
+[check]
+feature_sets = [""]
+
+[package]
+# +crt-static lives in .cargo/config.toml; a RUSTFLAGS value here would replace it.
+rustflags = ""
+extra_files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
+portable_zip = false
+
+[install]
+expect = ["swiftfind.exe", "sfind.exe", "LICENSE", "THIRD-PARTY-LICENSES.txt"]
+
+[probe]
+args = ["--demo"]
+settle_seconds = 10
+idle_seconds = 30
+# Starting values from app-standards; replace with 2x the worst of three real CI runs.
+startup_ms = 1500
+idle_cpu_ms = 300
+working_set_mb = 120
+private_growth_mb = 10
+handle_growth = 50
