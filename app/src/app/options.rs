@@ -2,7 +2,7 @@
 use super::{App, Dialog, Tab, pages};
 use crate::engine::Msg;
 use crate::keys::{self, Hotkey, OFF, SUGGESTED};
-use crate::settings::{self, Settings, Theme};
+use crate::settings::{self, Glass, Settings, Theme};
 use crate::theme::{self, bold, pal};
 use crate::ui::{accent, symbol};
 use crate::{popup, shell, tray};
@@ -33,7 +33,7 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
             "Theme",
             "Colour",
             "Size",
-            "Glass in this window",
+            "Glass",
             "See-through",
             "Text size",
             "Compact rows",
@@ -763,14 +763,25 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
     });
     heading(ui, "Glass");
     card(ui, |ui| {
-        toggle(
+        row(
             ui,
-            &mut s.glass,
-            "Glass in this window",
+            "Glass",
             "Needs Windows 11; solid while another window is in use",
+            |ui| {
+                theme::segmented(
+                    ui,
+                    &mut s.glass,
+                    &[
+                        (Glass::Acrylic, "Acrylic"),
+                        (Glass::Mica, "Mica"),
+                        (Glass::DeepMica, "Deep Mica"),
+                        (Glass::Off, "Off"),
+                    ],
+                );
+            },
         );
         line(ui);
-        ui.add_enabled_ui(s.glass, |ui| {
+        ui.add_enabled_ui(s.glass != Glass::Off, |ui| {
             percent(
                 ui,
                 &mut s.clear,

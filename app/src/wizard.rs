@@ -167,7 +167,8 @@ impl Wizard {
             choices,
             work,
             logo: ctx.load_texture("logo", i, egui::TextureOptions::LINEAR),
-            see_through: pose.is_none() && titlebar::glass(true),
+            see_through: pose.is_none()
+                && titlebar::glass(windows_sys::Win32::Graphics::Dwm::DWMSBT_TRANSIENTWINDOW),
             pose,
             frames: 0,
             taken: Default::default(),
