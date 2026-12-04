@@ -1,5 +1,9 @@
 //! Links the icon, version details and manifest into the program.
 //! The resource file is written here directly, so no resource compiler is needed.
+#![allow(
+    clippy::unwrap_used,
+    reason = "a build script stops the build by panicking"
+)]
 use std::path::{Path, PathBuf};
 
 #[path = "src/glass.rs"]

@@ -177,7 +177,7 @@ pub struct App {
 
 impl App {
     pub fn new(
-        cc: &eframe::CreationContext,
+        cc: &eframe::CreationContext<'_>,
         engine: Arc<Engine>,
         settings: Settings,
         args: Args,
@@ -684,7 +684,7 @@ impl App {
         ] {
             if hit(CTRL, k) {
                 let o = &mut self.s.opts;
-                let v = [
+                if let Some(v) = [
                     &mut o.case,
                     &mut o.word,
                     &mut o.path,
@@ -693,8 +693,9 @@ impl App {
                 ]
                 .into_iter()
                 .nth(f)
-                .unwrap();
-                *v = !*v;
+                {
+                    *v = !*v;
+                }
             }
         }
         let sorts = [

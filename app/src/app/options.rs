@@ -397,7 +397,10 @@ impl App {
                     page.findings(ui);
                     return;
                 }
-                let (_, name, _, about, _) = TABS.into_iter().find(|t| t.0 == page.tab).unwrap();
+                let Some((_, name, _, about, _)) = TABS.into_iter().find(|t| t.0 == page.tab)
+                else {
+                    return;
+                };
                 ui.label(egui::RichText::new(name).font(bold(22.0)));
                 if !about.is_empty() {
                     ui.label(egui::RichText::new(about).weak());

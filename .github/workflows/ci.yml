@@ -20,7 +20,6 @@ permissions:
   contents: read
 
 env:
-  RUST_VERSION: "1.99.1"
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -40,11 +39,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Installs the version and parts named in rust-toolchain.toml.
       - name: Install Rust
-        run: |
-          rustup toolchain install $env:RUST_VERSION --profile minimal --component rustfmt --component clippy --no-self-update
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          rustup default $env:RUST_VERSION
+        run: rustup toolchain install --no-self-update
 
       # The compiled libraries are kept between runs, one cache per job. Only main saves them; other branches and tags read them.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -73,11 +70,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Installs the version and parts named in rust-toolchain.toml.
       - name: Install Rust
-        run: |
-          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          rustup default $env:RUST_VERSION
+        run: rustup toolchain install --no-self-update
 
       # The compiled libraries are kept between runs, one cache per job. Only main saves them; other branches and tags read them.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -102,6 +97,43 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           mkdir dist/setup
           cp target/release/setup.exe dist/setup/swiftfind-setup.exe
+
+      # Installs, installs again over itself, then uninstalls, and checks what each step leaves behind.
+      # Only on the runner: on a PC it would replace the Swiftfind that is installed there.
+      - name: Install test
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:LOCALAPPDATA\Programs\Swiftfind"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Swiftfind.lnk"
+          $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Swiftfind"
+          function Test-OnPath { ((Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path -split ";") -contains $dir }
+          function Assert-That($ok, $what) { if (-not $ok) { throw "Install test: $what" } }
+          function Assert-Installed {
+            foreach ($f in "swiftfind.exe", "sfind.exe", "LICENSE", "README.md", "THIRD-PARTY-LICENSES.txt") {
+              Assert-That (Test-Path "$dir\$f") "$f is missing"
+            }
+            Assert-That (Test-Path $link) "no Start menu shortcut"
+            Assert-That (Test-Path $entry) "no entry in the installed apps"
+            Assert-That (Test-OnPath) "the folder is not on the path"
+          }
+
+          foreach ($round in "install", "install again") {
+            $p = Start-Process dist/setup/swiftfind-setup.exe -ArgumentList "/S" -Wait -PassThru
+            Assert-That ($p.ExitCode -eq 0) "$round ended with $($p.ExitCode)"
+            Assert-Installed
+          }
+          $version = (Get-ItemProperty $entry).DisplayVersion
+          Assert-That ($version -eq (cargo pkgid | Select-String -Pattern '[#@]([^#@]+)$').Matches[0].Groups[1].Value) "installed apps show version $version"
+
+          $quiet = (Get-ItemProperty $entry).QuietUninstallString
+          Start-Process cmd.exe -ArgumentList "/d /c `"$quiet`"" -Wait -WindowStyle Hidden
+          # The program deletes itself a few seconds after it ends.
+          for ($i = 0; $i -lt 30 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
+          if (Test-Path $dir) { throw "Install test: the folder is still there: $((Get-ChildItem $dir -Name) -join ', ')" }
+          Assert-That (-not (Test-Path $link)) "the Start menu shortcut is still there"
+          Assert-That (-not (Test-Path $entry)) "the installed apps entry is still there"
+          Assert-That (-not (Test-OnPath)) "the folder is still on the path"
+          "Installed, installed again and uninstalled cleanly."
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

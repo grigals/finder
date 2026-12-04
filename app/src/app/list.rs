@@ -199,7 +199,7 @@ impl App {
                 .clicked()
             {
                 let o = &mut self.s.opts;
-                *[
+                if let Some(v) = [
                     &mut o.case,
                     &mut o.word,
                     &mut o.path,
@@ -208,7 +208,9 @@ impl App {
                 ]
                 .into_iter()
                 .nth(k)
-                .unwrap() = false;
+                {
+                    *v = false;
+                }
             }
         }
     }

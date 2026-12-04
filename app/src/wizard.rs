@@ -138,7 +138,7 @@ struct Wizard {
 
 impl Wizard {
     fn new(
-        cc: &eframe::CreationContext,
+        cc: &eframe::CreationContext<'_>,
         task: Task,
         version: String,
         stage: Arc<Mutex<Stage>>,
