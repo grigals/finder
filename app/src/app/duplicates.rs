@@ -799,7 +799,8 @@ impl Page {
             }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                go = primary(ui, "", "Move", true);
+                let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                go = primary(ui, symbol::BIN, "Move to Recycle Bin", true) || enter;
                 no = theme::button(ui, "", "Cancel", Look::Quiet, true);
             });
         });
@@ -835,7 +836,8 @@ impl Page {
             );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                go = primary(ui, "", "Select all copies", true);
+                let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                go = primary(ui, "", "Select all copies", true) || enter;
                 no = theme::button(ui, "", "Cancel", Look::Quiet, true);
             });
         });
