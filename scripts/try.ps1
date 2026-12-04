@@ -51,6 +51,9 @@ if ($Branch) {
     if ((Test-Path $vendor) -and -not (Test-Path (Join-Path $src "vendor"))) {
         New-Item -ItemType Junction -Path (Join-Path $src "vendor") -Target $vendor | Out-Null
     }
+    # build.rs only finds the graphics library through vendor/. Cargo keeps what build.rs found last time, even when
+    # vendor/ was missing then, so it is made to look again.
+    (Get-Item (Join-Path $src "build.rs")).LastWriteTime = Get-Date
 }
 
 Push-Location $src
