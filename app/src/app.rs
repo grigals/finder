@@ -61,6 +61,7 @@ enum Tab {
     Index,
     Ai,
     Help,
+    Files,
     Updates,
     About,
 }
@@ -293,6 +294,7 @@ impl App {
                 Some("places" | "exclude" | "index") => page(Tab::Index),
                 Some("ai") => page(Tab::Ai),
                 Some("syntax" | "keys" | "help") => page(Tab::Help),
+                Some("files" | "backup") => page(Tab::Files),
                 Some("updates") => page(Tab::Updates),
                 Some("about") => page(Tab::About),
                 Some("duplicates" | "duplicates-confirm") => Some(Dialog::Duplicates),

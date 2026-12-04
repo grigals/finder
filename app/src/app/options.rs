@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
 /// The pages: name, symbol, what it is about, and what can be found on it.
-const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
+const TABS: [(Tab, &str, &str, &str, &[&str]); 10] = [
     (
         Tab::General,
         "General",
@@ -21,7 +21,6 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
             "Start with Windows",
             "Keep running when the window is closed",
             "Open with Win+Alt+Space",
-            "settings.json",
         ],
     ),
     (
@@ -108,6 +107,13 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
         &["Keyboard shortcuts", "Search syntax"],
     ),
     (
+        Tab::Files,
+        "Backup and files",
+        symbol::FOLDER,
+        "Where settings and the index are kept, and starting over",
+        &["Settings file", "Index file", "Reset all settings"],
+    ),
+    (
         Tab::Updates,
         "Updates",
         symbol::SYNC,
@@ -164,6 +170,8 @@ pub(super) struct Page {
     /// Choosing has begun or ended.
     turned: bool,
     wrong: Option<String>,
+    /// "Reset all settings" was pressed once and waits to be confirmed.
+    resetting: bool,
     /// The places when the page was opened; they are only read again once it is left.
     before: Box<Settings>,
 }
@@ -184,6 +192,7 @@ impl Page {
             choosing: false,
             turned: false,
             wrong: None,
+            resetting: false,
             before: Box::new(s.clone()),
         }
     }
@@ -418,6 +427,7 @@ impl App {
                             Tab::Index => self.indexed(ui, &mut s, &mut page),
                             Tab::Ai => pages::ai(ui, &mut page),
                             Tab::Help => pages::help(ui, &mut page),
+                            Tab::Files => self.files(ui, &mut s, &mut page),
                             Tab::Updates => self.updates(ui, &mut s, &mut page),
                             Tab::About => self.about(ui, &mut page),
                         }
@@ -524,8 +534,6 @@ impl App {
                 "Brings up this window from any program",
             );
         });
-        heading(ui, "Settings file");
-        self.advanced(ui);
     }
 
     fn glance(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
@@ -637,31 +645,70 @@ impl App {
         });
     }
 
-    fn advanced(&mut self, ui: &mut egui::Ui) {
+    fn files(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
         let path = settings::file()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        // A picture never shows whose PC it was taken on.
-        let shown = if self.transient {
-            "%APPDATA%\\Swiftfind\\settings.json"
-        } else {
-            &path
-        };
+        let index = settings::db_file()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        heading(ui, "Files");
         card(ui, |ui| {
-            row(ui, "settings.json", shown, |ui| {
-                if ui.button("Edit").clicked() && !self.transient {
-                    self.save();
-                    if let Some(p) = shell::system_program("notepad.exe") {
-                        let _ = std::process::Command::new(p).arg(&path).spawn();
+            // Not the full path: it holds the person's name, also in pictures of the page.
+            row(
+                ui,
+                "Settings file",
+                "settings.json in %APPDATA%\\Swiftfind",
+                |ui| {
+                    if ui.button("Edit").clicked() && !self.transient {
+                        self.save();
+                        if let Some(p) = shell::system_program("notepad.exe") {
+                            let _ = std::process::Command::new(p).arg(&path).spawn();
+                        }
                     }
-                }
-                if ui.button("Show in folder").clicked() && !self.transient {
-                    self.save();
-                    shell::open_in_folder(&path);
-                }
-            });
+                    if ui.button("Show in folder").clicked() && !self.transient {
+                        self.save();
+                        shell::open_in_folder(&path);
+                    }
+                },
+            );
+            line(ui);
+            row(
+                ui,
+                "Index file",
+                "index.db in %LOCALAPPDATA%\\Swiftfind; made again when it is missing",
+                |ui| {
+                    if ui.button("Show in folder").clicked()
+                        && !self.transient
+                        && std::path::Path::new(&index).exists()
+                    {
+                        shell::open_in_folder(&index);
+                    }
+                },
+            );
         });
-        ui.label(egui::RichText::new("Changes you save in the file count at once, while Swiftfind runs. A value it can't use is replaced by the usual one. If the file can't be read at all, it is kept as settings.bad.json.").weak());
+        ui.label(egui::RichText::new("Changes you save in the settings file count at once, while Swiftfind runs, so a copy of it is a backup. A value it can't use is replaced by the usual one. If the file can't be read at all, it is kept as settings.bad.json.").weak());
+        heading(ui, "Start over");
+        card(ui, |ui| {
+            row(
+                ui,
+                "Reset all settings",
+                "Where Swiftfind looks, bookmarks and recent searches stay",
+                |ui| {
+                    if !page.resetting {
+                        page.resetting = ui.button("Reset...").clicked();
+                        return;
+                    }
+                    if ui.button("Reset now").clicked() {
+                        *s = reset(s);
+                        page.resetting = false;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        page.resetting = false;
+                    }
+                },
+            );
+        });
     }
 }
 
@@ -827,6 +874,24 @@ pub(super) fn tell_glance(s: &Settings) {
     popup::APPS.store(s.glance_apps, SeqCst);
 }
 
+/// The usual settings, keeping what would be work to set up again: where to look, bookmarks, recent searches and the
+/// window's size.
+fn reset(s: &Settings) -> Settings {
+    Settings {
+        all_drives: s.all_drives,
+        usb: s.usb,
+        drives: s.drives.clone(),
+        folders: s.folders.clone(),
+        excluded: s.excluded.clone(),
+        skip_hidden: s.skip_hidden,
+        skip_system: s.skip_system,
+        bookmarks: s.bookmarks.clone(),
+        history: s.history.clone(),
+        window: s.window,
+        ..Settings::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -850,6 +915,41 @@ mod tests {
             assert!(source.matches(&quoted).count() > 1, "{n}");
         }
     }
+    /// The shared pages come in the order every grigals app uses (app-standards, look-and-feel.md).
+    #[test]
+    fn pages_come_in_the_shared_order() {
+        let names: Vec<&str> = TABS.iter().map(|t| t.1).collect();
+        let at = |name| names.iter().position(|n| *n == name).unwrap_or(usize::MAX);
+        let shared = [
+            "General",
+            "Appearance",
+            "Shortcuts",
+            "Backup and files",
+            "Updates",
+            "About",
+        ];
+        assert!(shared.windows(2).all(|w| at(w[0]) < at(w[1])), "{names:?}");
+        assert_eq!(
+            (at("General"), at("Appearance"), at("About")),
+            (0, 1, names.len() - 1)
+        );
+        assert_eq!(at("Backup and files") + 1, at("Updates"));
+    }
+
+    #[test]
+    fn reset_keeps_the_places() {
+        let mut s = Settings::default();
+        s.folders = vec!["D:\\Work".into()];
+        s.compact = !s.compact;
+        s.zoom += 0.5;
+        let r = reset(&s);
+        assert_eq!(r.folders, s.folders);
+        assert_eq!(
+            (r.compact, r.zoom),
+            (Settings::default().compact, Settings::default().zoom)
+        );
+    }
+
     #[test]
     fn only_the_options_are_taken() {
         let mut d = Some(Dialog::Organize);

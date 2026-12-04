@@ -117,7 +117,8 @@ folder to look inside. The sizes come from the index, so there is nothing to sca
 </details>
 
 Settings apply at once. They live in `%APPDATA%\Swiftfind\settings.json`, a text file you can edit; changes count
-within a few seconds while Swiftfind runs. The index is kept in `%LOCALAPPDATA%\Swiftfind`.
+within a few seconds while Swiftfind runs. The index is kept in `%LOCALAPPDATA%\Swiftfind`. Settings > Backup and
+files opens both, and resets the settings while keeping where Swiftfind looks, bookmarks and recent searches.
 
 ## Speed
 
