@@ -341,7 +341,7 @@ pub const KEYS: [(&str, &str); 25] = [
     ("Ctrl+S", "Export results"),
     ("Ctrl+, Ctrl+P", "Settings"),
     ("Ctrl+Shift+D", "Find duplicate files"),
-    ("Ctrl+Shift+S", "What takes up space"),
+    ("Ctrl+Shift+S", "Disk space: what takes up room"),
     ("Ctrl+N", "New window"),
     ("F1", "Shortcuts and search syntax"),
     ("F5", "Refresh"),
