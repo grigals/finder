@@ -153,6 +153,14 @@ cargo clippy --all-targets -- -D warnings
 
 The first makes `swiftfind.exe` and `sfind.exe` in `app/target/release`.
 
+To try a change before CI runs, run this from the repository folder. Give a branch name to build that branch from GitHub
+in a folder of its own beside this one, and `-Check` to also run formatting, lints and tests. It starts the new build in
+place of the running Swiftfind and tidies `app/target` once it grows past 8 GB.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\try.ps1 some-branch
+```
+
 GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, set the version in
 `app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. Releases are not
 code-signed, so Windows may show a warning.
