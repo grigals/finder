@@ -9,7 +9,7 @@ use crate::duplicates::{
 use crate::preview::{Item, Preview};
 use crate::query::{AUDIO, DOC, EXE, PIC, VIDEO, ZIP};
 use crate::theme::{self, Look, bold, pal};
-use crate::ui::{accent, compact_menu, menu_item, paint_button, shade, symbol};
+use crate::ui::{accent, compact_menu, icon_font, menu_item, paint_button, shade, symbol};
 use crate::{recycle, shell};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Rect, Sense, Vec2, pos2, vec2,
@@ -19,6 +19,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
+
+/// What "Keep the originals" knows as a copy.
+const ORIGINALS_HELP: &str = "Selects the copies that Windows, macOS, Linux, browsers and cloud sync name after \
+    the original, such as photo (1).jpg, photo - Copy.jpg, Copy of photo.jpg, photo copy 2.jpg, photo 2.jpg, \
+    photo (another copy).jpg, photo-LAPTOP.jpg and conflicted copies. Where it can't tell which one is the \
+    original, nothing in that group is selected.";
 
 const SIZES: [(&str, u64); 5] = [
     ("Any size", 1),
@@ -450,7 +456,8 @@ impl Page {
             let any = !self.report.groups.is_empty();
             let mut keep = None;
             ui.add_enabled_ui(any, |ui| {
-                ui.menu_button("Select duplicates", |ui| {
+                let chevron = egui::RichText::new(symbol::DOWN).font(icon_font(10.0));
+                ui.menu_button(("Select duplicates", chevron), |ui| {
                     ui.set_min_width(200.0);
                     ui.weak(
                         "Copies in program, system and project folders are never selected here.",
@@ -467,10 +474,11 @@ impl Page {
                     }
                     ui.separator();
                     if ui
-                        .button("Keep the originals, not \"photo (1)\" copies")
+                        .button("Keep the originals, not copies named after them")
+                        .on_hover_text(ORIGINALS_HELP)
                         .clicked()
                     {
-                        keep = Some(Keep::Unnumbered);
+                        keep = Some(Keep::Originals);
                     }
                     if ui.button("Select names like...").clicked() {
                         self.naming = true;
