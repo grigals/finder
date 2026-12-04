@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Other branches are checked once, in their pull request.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
   # Used by the release workflow.
@@ -33,6 +34,12 @@ jobs:
           rustup toolchain install $env:RUST_VERSION --profile minimal --component rustfmt --component clippy --no-self-update
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustup default $env:RUST_VERSION
+
+      # The compiled libraries are kept between runs. Only main saves them; other branches and tags read them.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Formatting
         run: cargo fmt --check
