@@ -690,7 +690,11 @@ impl Index {
         if &head[..8] != Self::MAGIC {
             return None;
         }
-        let g = |k: usize| u64::from_le_bytes(head[8 + k * 8..16 + k * 8].try_into().unwrap());
+        let g = |k: usize| {
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&head[8 + k * 8..16 + k * 8]);
+            u64::from_le_bytes(b)
+        };
         let (n, nl, fl, sorted, kl, xl) = (g(0), g(1), g(2), g(3), g(4), g(5));
         if n == 0
             || [n, nl, fl].iter().any(|v| *v >= u32::MAX as u64)
@@ -732,8 +736,8 @@ impl Index {
         f.read_exact(bytemuck::cast_slice_mut(&mut size)).ok()?;
         // A damaged file must never crash the program.
         let ok = |o: &[u32], b: &[u8]| {
-            o[0] == 0
-                && *o.last().unwrap() as usize == b.len()
+            o.first() == Some(&0)
+                && o.last().is_some_and(|&l| l as usize == b.len())
                 && o.par_windows(2).all(|w| w[0] < w[1])
         };
         if !ok(&noff, &names)

@@ -1,0 +1,5 @@
+# The one Rust version for local, CI and release builds. Change it here only; the CI cache follows it.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
