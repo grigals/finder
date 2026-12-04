@@ -157,6 +157,9 @@ fn main() -> eframe::Result {
     let picture = args.screenshot.is_some();
     // A picture or the demo uses made-up settings, saves nothing and stays apart from a running copy.
     let shot = picture || args.demo;
+    if args.demo {
+        theme::STEADY_CARET.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some((task, stage)) = args.dialog.as_deref().and_then(pose)
         && let Some(file) = args.screenshot.clone()
     {

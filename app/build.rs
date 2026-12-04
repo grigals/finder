@@ -53,6 +53,12 @@ fn sfind(here: &Path, gnu_libs: &Path) {
         ])
         .args(["-C", "target-feature=+crt-static", "-o"])
         .arg(&out);
+    // The same flags as the program, so a linker chosen in .cargo/config.toml is used here too.
+    c.args(
+        var("CARGO_ENCODED_RUSTFLAGS")
+            .split('\x1f')
+            .filter(|f| !f.is_empty()),
+    );
     let linker = var("RUSTC_LINKER");
     if !linker.is_empty() {
         c.arg(format!("-Clinker={linker}"));
