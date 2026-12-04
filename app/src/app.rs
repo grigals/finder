@@ -5,7 +5,7 @@ use crate::popup::{self, Popup};
 use crate::preview::{Item, Preview};
 use crate::query::Opts;
 use crate::search::{Order, SortKey};
-use crate::settings::{self, Settings, Theme};
+use crate::settings::{self, Glass, Settings, Theme};
 use crate::{Args, com, glass, shell, theme, titlebar, tray, ui, update};
 use eframe::egui::{self, Key, Modifiers};
 use std::collections::HashSet;
@@ -154,7 +154,7 @@ pub struct App {
     posing: Option<Arc<Popup>>,
     hwnd: isize,
     /// Whether glass was asked for, and whether Windows gave it.
-    glass: Option<(bool, bool)>,
+    glass: Option<(Glass, bool)>,
     /// Started out of sight and not hidden yet.
     background: bool,
     typist: Option<crate::typist::Typist>,
@@ -1180,9 +1180,13 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        let want_glass = self.s.glass && self.s.clear > 0;
+        let want_glass = if self.s.clear > 0 {
+            self.s.glass
+        } else {
+            Glass::Off
+        };
         if self.popup.is_some() && self.glass.is_none_or(|g| g.0 != want_glass) {
-            self.glass = Some((want_glass, titlebar::glass(want_glass)));
+            self.glass = Some((want_glass, titlebar::glass(want_glass.backdrop())));
         }
         titlebar::tidy();
         if theme::choose(&self.s.accent) {

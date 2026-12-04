@@ -7,8 +7,9 @@ use crate::keys;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::SeqCst};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWM_SYSTEMBACKDROP_TYPE, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -78,9 +79,10 @@ fn apply() {
     }
 }
 
-/// Asks Windows to show what is behind the window, blurred; false where it can't. Solid again while the window
-/// isn't the active one, like other glass windows.
-pub fn glass(on: bool) -> bool {
+/// Asks Windows for this kind of glass behind the window (`DWMSBT_*`); false where it can't, or for none. Solid
+/// again while the window isn't the active one, like other glass windows.
+pub fn glass(kind: DWM_SYSTEMBACKDROP_TYPE) -> bool {
+    let on = kind != DWMSBT_NONE;
     let h = HWND_.load(SeqCst) as HWND;
     if h.is_null() {
         return false;
@@ -91,11 +93,6 @@ pub fn glass(on: bool) -> bool {
         cxRightWidth: edge,
         cyTopHeight: edge,
         cyBottomHeight: edge,
-    };
-    let kind = if on {
-        DWMSBT_TRANSIENTWINDOW
-    } else {
-        DWMSBT_NONE
     };
     unsafe {
         let set = DwmSetWindowAttribute(

@@ -16,6 +16,58 @@ pub enum Theme {
     Dark,
 }
 
+/// What shows through the main window, where Windows 11 can do that.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Glass {
+    /// Blurred, like menus and flyouts.
+    Acrylic,
+    /// Tinted by the desktop picture, like most apps' main windows.
+    Mica,
+    /// Mica with a deeper tint, as in tabbed windows.
+    DeepMica,
+    Off,
+}
+
+impl<'de> Deserialize<'de> for Glass {
+    /// Files from before there was a choice say `true` or `false`; `true` was acrylic.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Named {
+            Acrylic,
+            Mica,
+            DeepMica,
+            Off,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Either {
+            Old(bool),
+            New(Named),
+        }
+        Ok(match Either::deserialize(d)? {
+            Either::Old(true) | Either::New(Named::Acrylic) => Glass::Acrylic,
+            Either::Old(false) | Either::New(Named::Off) => Glass::Off,
+            Either::New(Named::Mica) => Glass::Mica,
+            Either::New(Named::DeepMica) => Glass::DeepMica,
+        })
+    }
+}
+
+impl Glass {
+    /// What Windows calls it.
+    pub fn backdrop(self) -> windows_sys::Win32::Graphics::Dwm::DWM_SYSTEMBACKDROP_TYPE {
+        use windows_sys::Win32::Graphics::Dwm::*;
+        match self {
+            Glass::Acrylic => DWMSBT_TRANSIENTWINDOW,
+            Glass::Mica => DWMSBT_MAINWINDOW,
+            Glass::DeepMica => DWMSBT_TABBEDWINDOW,
+            Glass::Off => DWMSBT_NONE,
+        }
+    }
+}
+
 /// The most results the quick search is asked for; beyond that the main window is the place to look.
 pub const MOST_RESULTS: usize = 100_000;
 
@@ -75,8 +127,8 @@ pub struct Settings {
     /// Closing the window leaves the program running. Saved under a new name since it became the default.
     #[serde(rename = "keep_running")]
     pub tray: bool,
-    /// See-through windows, where Windows can do that.
-    pub glass: bool,
+    /// See-through main window, where Windows can do that.
+    pub glass: Glass,
     /// How see-through they are, from 0 (solid) to 100; 50 is as designed.
     pub clear: u8,
     pub hotkey: bool,
@@ -143,7 +195,7 @@ impl Default for Settings {
             history: vec![],
             keep_history: true,
             tray: true,
-            glass: true,
+            glass: Glass::Acrylic,
             clear: 50,
             hotkey: false,
             always_admin: false,
@@ -390,10 +442,32 @@ mod tests {
     }
 
     #[test]
+    fn glass_from_before_the_choice_is_kept() {
+        let read = |j: &str| serde_json::from_str::<Settings>(j).unwrap().glass;
+        assert_eq!(read(r#"{"glass":true}"#), Glass::Acrylic);
+        assert_eq!(read(r#"{"glass":false}"#), Glass::Off);
+        assert_eq!(read(r#"{"glass":"deep_mica"}"#), Glass::DeepMica);
+        let s = Settings {
+            glass: Glass::Mica,
+            ..Settings::default()
+        };
+        assert!(
+            serde_json::to_string(&s)
+                .unwrap()
+                .contains(r#""glass":"mica""#)
+        );
+        // Anything else leaves the usual one, as for other settings.
+        assert_eq!(
+            Settings::read(br#"{"glass":"frosted"}"#).unwrap().glass,
+            Glass::Acrylic
+        );
+    }
+
+    #[test]
     fn keeps_running_unless_told_otherwise() {
         // Files from before this became the default say `tray`.
         let old: Settings = serde_json::from_str(r#"{"tray":false}"#).unwrap();
-        assert!(old.tray && old.glass);
+        assert!(old.tray && old.glass == Glass::Acrylic);
         let off: Settings = serde_json::from_str(r#"{"keep_running":false}"#).unwrap();
         assert!(!off.tray);
     }
