@@ -33,19 +33,23 @@ if ($Branch) {
     $tree = "$repo-try"
     Step "Fetching $Branch"
     Run git -C $repo fetch --quiet origin $Branch
+    # FETCH_HEAD belongs to this folder only, so the other folder is given the commit itself.
+    $commit = git -C $repo rev-parse FETCH_HEAD
     if (Test-Path $tree) {
-        Run git -C $tree checkout --quiet --detach --force FETCH_HEAD
+        Run git -C $tree checkout --quiet --force $commit
     } else {
-        Run git -C $repo worktree add --quiet --detach $tree FETCH_HEAD
+        Run git -C $repo worktree add --quiet --detach $tree $commit
     }
     $src = Join-Path $tree "app"
-    # This PC's own build settings are not in git; the copy points at the compiler kept in this folder.
+    # This PC's own build settings and compiler are not in git; the other folder uses the ones here.
     $config = Join-Path $app ".cargo\config.toml"
     if (Test-Path $config) {
         New-Item -ItemType Directory -Force (Join-Path $src ".cargo") | Out-Null
-        $home_app = $app -replace "\\", "/"
-        (Get-Content $config -Raw).Replace('"vendor/', "`"$home_app/vendor/") |
-            Set-Content (Join-Path $src ".cargo\config.toml") -NoNewline
+        Copy-Item $config (Join-Path $src ".cargo\config.toml") -Force
+    }
+    $vendor = Join-Path $app "vendor"
+    if ((Test-Path $vendor) -and -not (Test-Path (Join-Path $src "vendor"))) {
+        New-Item -ItemType Junction -Path (Join-Path $src "vendor") -Target $vendor | Out-Null
     }
 }
 
