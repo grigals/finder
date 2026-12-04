@@ -33,6 +33,22 @@ pub static ROWS: AtomicUsize = AtomicUsize::new(10);
 /// Whether apps are listed too.
 pub static APPS: AtomicBool = AtomicBool::new(true);
 
+/// Set by tests in place of the real key.
+#[cfg(test)]
+static ALT_GR: AtomicBool = AtomicBool::new(false);
+
+/// Whether the right Alt key, Alt Gr, is held. Windows hides it from the window's modifiers on layouts where it types
+/// letters, such as Latvian, Polish or German.
+fn alt_gr_down() -> bool {
+    #[cfg(test)]
+    if ALT_GR.load(SeqCst) {
+        return true;
+    }
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_RMENU};
+    // SAFETY: GetKeyState only reads this thread's keyboard state.
+    unsafe { GetKeyState(VK_RMENU as i32) < 0 }
+}
+
 /// What the quick search starts with, to check how it looks.
 pub static FIRST: Mutex<Option<String>> = Mutex::new(None);
 
@@ -265,10 +281,12 @@ impl Popup {
                 s.top = s.top.clamp((c + 1.0 - rows as f64).max(0.0), c);
             }
         }
-        // Alt Gr counts as Ctrl and Alt together.
+        // Alt Gr counts as Ctrl and Alt together, or, on keyboard layouts that type letters with it, as no modifier at
+        // all, so the key itself is asked.
         let all = !menu
             && (hit(Modifiers::ALT, Key::Enter)
-                || hit(Modifiers::COMMAND | Modifiers::ALT, Key::Enter));
+                || hit(Modifiers::COMMAND | Modifiers::ALT, Key::Enter)
+                || (alt_gr_down() && hit(Modifiers::NONE, Key::Enter)));
         let folder = !menu && hit(Modifiers::COMMAND, Key::Enter);
         // Not before the list belongs to what was typed.
         let open = !menu && hit(Modifiers::NONE, Key::Enter) && current;
@@ -987,6 +1005,18 @@ mod tests {
             }]);
             assert_eq!(PENDING.lock().take().as_deref(), Some("report"));
         }
+        // On layouts that type letters with Alt Gr, Enter comes with no modifiers and only the key's state tells.
+        ALT_GR.store(true, SeqCst);
+        *PENDING.lock() = None;
+        frame(vec![egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        ALT_GR.store(false, SeqCst);
+        assert_eq!(PENDING.lock().take().as_deref(), Some("report"));
     }
 
     #[test]
