@@ -9,7 +9,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{
+    CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -76,11 +78,24 @@ pub fn claim(replace: bool, quiet: bool) -> bool {
 
 /// Closes the running copy, if there is one, and waits for it.
 pub fn quit_other() {
+    // A copy that has only just started holds the mutex before its window exists, so it is waited for a little.
+    let mut starting = 0;
     for k in 0..100 {
         unsafe {
             let w = FindWindowW(wide(CLASS).as_ptr(), std::ptr::null());
             if w.is_null() {
-                return;
+                let m = OpenMutexW(
+                    SYNCHRONIZATION_SYNCHRONIZE,
+                    0,
+                    wide("SwiftfindSingleInstance").as_ptr(),
+                );
+                if m.is_null() || starting >= 100 {
+                    return;
+                }
+                CloseHandle(m);
+                starting += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
             }
             if k % 20 == 0 {
                 PostMessageW(w, M_QUIT, 0, 0);
