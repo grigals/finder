@@ -139,7 +139,7 @@ fn picture(name: &str, side: i32, flags: i32) -> Option<Icon> {
 }
 
 /// Text that Windows handed over, and freed again.
-unsafe fn taken(p: *mut u16) -> Option<String> {
+pub unsafe fn taken(p: *mut u16) -> Option<String> {
     if p.is_null() {
         return None;
     }

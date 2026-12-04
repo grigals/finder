@@ -57,6 +57,7 @@ pub struct Pal {
     pub accent: Color32,
     pub danger: Color32,
     pub warn: Color32,
+    pub ok: Color32,
 }
 
 pub fn alpha(c: Color32, a: u8) -> Color32 {
@@ -96,6 +97,7 @@ impl Pal {
             accent: of(accent, mix(accent, Color32::BLACK, 0.12)),
             danger: of(rgb(255, 112, 118), rgb(200, 46, 58)),
             warn: of(rgb(247, 190, 96), rgb(168, 104, 8)),
+            ok: of(rgb(84, 214, 148), rgb(20, 138, 84)),
         }
     }
 
@@ -300,9 +302,32 @@ pub fn glow(ui: &Ui, r: Rect, round: u8) {
     );
 }
 
+/// One of the buttons in a title bar.
+pub fn caption(ui: &mut Ui, r: Rect, icon: &str, name: &str, red: bool) -> bool {
+    let p = pal(ui);
+    let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
+    mark_button(&resp, name);
+    let hot = resp.hovered();
+    if hot {
+        let fill = if red {
+            Color32::from_rgb(214, 50, 62)
+        } else {
+            p.card_hover
+        };
+        ui.painter().rect_filled(r, 7.0, fill);
+    }
+    let c = if red && hot { Color32::WHITE } else { p.dim };
+    icon_at(ui, r.center(), icon, 10.0, c);
+    resp.clicked()
+}
+
+pub fn image(ui: &Ui, id: egui::TextureId, r: Rect) {
+    let all = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    ui.painter().image(id, r, all, Color32::WHITE);
+}
+
 /// The program's own title bar. True when the window is to be closed.
 pub fn title_bar(ui: &mut Ui, bar: Rect, logo: egui::TextureId) -> bool {
-    let p = pal(ui);
     let ctx = ui.ctx().clone();
     let large = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let drag = ui.interact(bar, ui.scope_id().with("title"), Sense::click_and_drag());
@@ -314,33 +339,19 @@ pub fn title_bar(ui: &mut Ui, bar: Rect, logo: egui::TextureId) -> bool {
     }
     let y = bar.center().y;
     let mark = Rect::from_center_size(pos2(bar.left() + 28.0, y), vec2(24.0, 24.0));
-    let all = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-    ui.painter().image(logo, mark, all, Color32::WHITE);
+    image(ui, logo, mark);
     ui.painter().text(
         pos2(bar.left() + 48.0, y),
         Align2::LEFT_CENTER,
         "Swiftfind",
         bold(14.5),
-        p.text,
+        pal(ui).text,
     );
     let mut x = bar.right() - 4.0;
     let mut button = |ui: &mut Ui, icon: &str, name: &str, red: bool| {
         x -= 46.0;
         let r = Rect::from_min_size(pos2(x, bar.top() + 4.0), vec2(46.0, 34.0)).shrink(2.0);
-        let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
-        mark_button(&resp, name);
-        let hot = resp.hovered();
-        if hot {
-            let fill = if red {
-                Color32::from_rgb(214, 50, 62)
-            } else {
-                p.card_hover
-            };
-            ui.painter().rect_filled(r, 7.0, fill);
-        }
-        let c = if red && hot { Color32::WHITE } else { p.dim };
-        icon_at(ui, r.center(), icon, 10.0, c);
-        resp.clicked()
+        caption(ui, r, icon, name, red)
     };
     let close = button(ui, symbol::CLOSE, "Close", true);
     let icon = if large {
@@ -426,7 +437,7 @@ pub fn icon_at(ui: &Ui, at: Pos2, icon: &str, size: f32, c: Color32) {
 }
 
 /// One line of text, cut short where there is no room; `at` is its left middle.
-fn one_line(ui: &Ui, at: Pos2, text: &str, font: FontId, c: Color32, width: f32) {
+pub fn one_line(ui: &Ui, at: Pos2, text: &str, font: FontId, c: Color32, width: f32) {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, c);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(10.0));
     let g = ui.painter().layout_job(job);

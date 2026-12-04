@@ -16,6 +16,7 @@ and not affiliated with voidtools.
 - Keeps the index up to date while it runs, and catches up quickly at the next start (NTFS change journal)
 - Picks up USB drives when they are plugged in, and lets go of them when you eject them
 - Finds duplicate files in chosen folders, and moves the ones you select to the Recycle Bin (`Ctrl+Shift+D`)
+- Shows what takes up space, folder by folder, as a list or a map (`Ctrl+Shift+S`)
 - Preview pane, and drag and drop to other programs
 - Command line search (`sfind`) and a built-in MCP server, so AI tools can search your files
 - Works without administrator rights; with them, it reads NTFS drives directly
@@ -67,6 +68,11 @@ a path containing `program`:
 Files with the same contents, in the folders you choose. One copy always stays.
 
 ![Duplicates found in a folder of photos](docs/screenshots/duplicates.png)
+
+## Space
+
+What takes up space, starting at your drives: the largest folders and files first, as a list or as blocks. Click a
+folder to look inside. The sizes come from the index, so there is nothing to scan. Online-only files aren't counted.
 
 ## Options
 
@@ -123,7 +129,7 @@ claude mcp add --scope user swiftfind -- "C:\path\to\swiftfind.exe" --mcp
   seconds while Swiftfind runs.
 - The index is in `%LOCALAPPDATA%\Swiftfind`.
 - Once a day Swiftfind asks github.com whether there is a newer release, and tells you if so. It downloads nothing.
-  You can turn this off under **Options > General**.
+  You can turn this off under **Options > Updates**, and also choose to hear about test versions.
 - If Swiftfind crashes, it tries to write a small report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC;
   at most 10 are kept, for up to 30 days and 512 KB in total. A report can contain file names, so check it before
   sharing.

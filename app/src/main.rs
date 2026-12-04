@@ -9,6 +9,7 @@ mod crash;
 mod drives;
 mod duplicates;
 mod engine;
+mod fonts;
 mod glass;
 mod icons;
 mod index;
@@ -25,6 +26,7 @@ mod same;
 mod search;
 mod settings;
 mod shell;
+mod space;
 mod theme;
 mod titlebar;
 mod tray;
@@ -32,6 +34,7 @@ mod typist;
 mod ui;
 mod update;
 mod walk;
+mod wizard;
 
 use eframe::egui;
 use std::path::PathBuf;
@@ -82,6 +85,20 @@ fn args() -> Args {
     a
 }
 
+/// What a picture of the installer shows.
+fn pose(name: &str) -> Option<(wizard::Task, wizard::Stage)> {
+    use wizard::{Stage, Task};
+    Some(match name {
+        "setup" => (Task::Install, Stage::Ask),
+        "setup-update" => (Task::Update, Stage::Ask),
+        "setup-remove" => (Task::Remove, Stage::Ask),
+        "setup-working" => (Task::Install, Stage::Working),
+        "setup-done" => (Task::Install, Stage::Done),
+        "setup-failed" => (Task::Install, Stage::Failed("This is an example".into())),
+        _ => return None,
+    })
+}
+
 fn app_icon() -> egui::IconData {
     const N: usize = 64;
     egui::IconData {
@@ -99,7 +116,11 @@ fn main() -> eframe::Result {
         std::process::exit(cli::main(std::env::args().skip(2)));
     }
     match std::env::args().nth(1).as_deref() {
-        Some("--register") => std::process::exit(!install::register() as i32),
+        Some("--register") => {
+            let has = |x: &str| std::env::args().any(|a| a == x);
+            let ok = install::register(has("--desktop"), has("--autostart"));
+            std::process::exit(!ok as i32)
+        }
         Some("--quit") => {
             tray::quit_other();
             return Ok(());
@@ -120,6 +141,17 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let shot = args.screenshot.is_some();
+    if let Some((task, stage)) = args.dialog.as_deref().and_then(pose)
+        && let Some(file) = args.screenshot.clone()
+    {
+        let pose = wizard::Pose {
+            stage,
+            dark: args.dark,
+            file,
+        };
+        wizard::show(task, env!("CARGO_PKG_VERSION"), |_| Ok(()), Some(pose));
+        return Ok(());
+    }
     let mut settings = if shot {
         settings::Settings::default()
     } else {

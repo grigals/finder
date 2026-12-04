@@ -126,6 +126,13 @@ fn queries(ix: &Index) {
         }
         println!("  sort everything by {n:10} best {best:7.2} ms");
     }
+    let mut best = f64::MAX;
+    for _ in 0..5 {
+        let t = Instant::now();
+        crate::space::Sizes::of(ix).view(ix, &[]);
+        best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("  add up every folder          best {best:7.2} ms");
 }
 
 pub fn all(args: &crate::Args) {

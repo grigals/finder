@@ -90,6 +90,11 @@ pub fn quit_other() {
     }
 }
 
+/// Whether another copy with an icon of its own is there.
+pub fn other_runs() -> bool {
+    unsafe { !FindWindowW(wide(CLASS).as_ptr(), std::ptr::null()).is_null() }
+}
+
 pub fn start(ctx: eframe::egui::Context) {
     let _ = CTX.set(ctx);
     std::thread::spawn(|| unsafe {
@@ -288,6 +293,21 @@ fn exit() {
     repaint();
 }
 
+/// The program file's own icon, in the size the notification area has. Shared by Windows, so it isn't freed.
+fn small_icon() -> HICON {
+    unsafe {
+        LoadImageW(
+            GetModuleHandleW(std::ptr::null()),
+            std::ptr::without_provenance(1),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_SHARED,
+        )
+        .cast()
+    }
+}
+
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
@@ -300,12 +320,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
                     d.uCallbackMessage = M_TRAY;
                     d.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
-                    let main = MAIN.load(SeqCst) as HWND;
-                    if !main.is_null() {
-                        let i = SendMessageW(main, WM_GETICON, ICON_SMALL as usize, 0);
-                        if i != 0 {
-                            d.hIcon = i as HICON;
-                        }
+                    let i = small_icon();
+                    if !i.is_null() {
+                        d.hIcon = i;
                     }
                     for (k, c) in "Swiftfind".encode_utf16().enumerate() {
                         d.szTip[k] = c;

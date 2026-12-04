@@ -15,18 +15,36 @@ pub enum News {
     Unknown,
 }
 
-/// What the last look found; taken by the window.
-pub static NEWS: Mutex<Option<(News, bool)>> = Mutex::new(None);
+/// What the last look found, and where; taken by the window.
+pub struct Found {
+    pub news: News,
+    pub asked: bool,
+    pub from: String,
+}
+pub static FOUND: Mutex<Option<Found>> = Mutex::new(None);
 
 /// `owner/name` of the project on GitHub.
-fn project() -> &'static str {
+pub fn project() -> &'static str {
     env!("CARGO_PKG_REPOSITORY")
         .trim_start_matches("https://github.com/")
         .trim_end_matches('/')
 }
 
-pub fn page() -> String {
-    format!("{}/releases/latest", env!("CARGO_PKG_REPOSITORY"))
+/// Takes `owner/name` and a pasted GitHub address; gives `owner/name`.
+pub fn address(text: &str) -> Option<String> {
+    let t = text.trim();
+    let t = t.strip_prefix("https://").unwrap_or(t);
+    let t = t.strip_prefix("github.com/").unwrap_or(t);
+    let mut p = t.trim_end_matches('/').split('/');
+    let (owner, name) = (p.next()?, p.next()?);
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    let ok = |x: &str| {
+        (1..=100).contains(&x.len())
+            && !x.starts_with('.')
+            && x.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    (ok(owner) && ok(name) && p.next().is_none()).then(|| format!("{owner}/{name}"))
 }
 
 pub fn now() -> u64 {
@@ -40,44 +58,83 @@ pub fn due(checked: u64) -> bool {
     now().saturating_sub(checked) >= DAY || checked > now()
 }
 
-/// `asked`: the person wants to hear about it even when there is nothing new.
-pub fn check(asked: bool, wake: impl FnOnce() + Send + 'static) {
+/// `asked`: the person wants to hear about it even when there is nothing new. `early`: test versions count too.
+pub fn check(from: &str, early: bool, asked: bool, wake: impl FnOnce() + Send + 'static) {
+    let from = from.to_string();
     std::thread::spawn(move || {
-        let found =
-            get(HOST, &format!("/repos/{}/releases/latest", project())).and_then(|b| tag(&b));
+        let found = if early {
+            get(HOST, &format!("/repos/{from}/releases?per_page=30")).and_then(|b| newest(&b))
+        } else {
+            get(HOST, &format!("/repos/{from}/releases/latest")).and_then(|b| tag(&b))
+        };
         let news = match found {
             Some(t) if newer(&t, env!("CARGO_PKG_VERSION")) => News::Newer(t),
             Some(_) => News::Latest,
             None => News::Unknown,
         };
-        *NEWS.lock() = Some((news, asked));
+        *FOUND.lock() = Some(Found { news, asked, from });
         wake();
     });
 }
 
 fn tag(b: &[u8]) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(b).ok()?;
-    let t = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
-    parts(&t).map(|_| t)
+    version(&serde_json::from_slice(b).ok()?)
 }
 
-fn parts(v: &str) -> Option<Vec<u32>> {
-    let v: Vec<u32> = v
+/// The highest version in a list of releases.
+fn newest(b: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(b).ok()?;
+    let mut best: Option<String> = None;
+    for r in v.as_array()? {
+        if r["draft"].as_bool() != Some(true)
+            && let Some(t) = version(r)
+            && best.as_ref().is_none_or(|b| newer(&t, b))
+        {
+            best = Some(t);
+        }
+    }
+    best
+}
+
+fn version(release: &serde_json::Value) -> Option<String> {
+    let t = release["tag_name"].as_str()?.trim_start_matches('v');
+    parts(t).map(|_| t.to_string())
+}
+
+/// A part of a test version's name; numbers come before words.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Piece {
+    Number(u32),
+    Word(String),
+}
+
+/// The numbers of a version, and what follows them: a test version such as 0.2.0-beta.1 comes before 0.2.0.
+fn parts(v: &str) -> Option<(Vec<u32>, bool, Vec<Piece>)> {
+    let (numbers, rest) = v.split_once('-').map_or((v, None), |x| (x.0, Some(x.1)));
+    let mut n: Vec<u32> = numbers
         .split('.')
         .map(|p| p.parse().ok())
         .collect::<Option<_>>()?;
-    (1..=4).contains(&v.len()).then_some(v)
+    if n.len() > 4 || v.len() > 40 {
+        return None;
+    }
+    n.resize(4, 0);
+    let mut pieces = vec![];
+    for p in rest.iter().flat_map(|r| r.split('.')) {
+        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return None;
+        }
+        pieces.push(match p.parse() {
+            Ok(k) => Piece::Number(k),
+            _ => Piece::Word(p.into()),
+        });
+    }
+    Some((n, rest.is_none(), pieces))
 }
 
-/// `b` may be a pre-release such as 0.2.0-beta.1, which comes before 0.2.0.
 fn newer(a: &str, b: &str) -> bool {
-    let (b, early) = b.split_once('-').map_or((b, false), |x| (x.0, true));
     match (parts(a), parts(b)) {
-        (Some(mut a), Some(mut b)) => {
-            a.resize(4, 0);
-            b.resize(4, 0);
-            a > b || early && a == b
-        }
+        (Some(a), Some(b)) => a > b,
         _ => false,
     }
 }
@@ -147,8 +204,11 @@ fn get(host: &str, path: &str) -> Option<Vec<u8>> {
     }
 }
 
-pub fn open_page() {
-    shell::open_web(&page());
+/// Shows a release on GitHub; the version is one that `parts` could read.
+pub fn open_page(from: &str, version: &str) {
+    shell::open_web(&format!(
+        "https://github.com/{from}/releases/tag/v{version}"
+    ));
 }
 
 #[cfg(test)]
@@ -170,7 +230,45 @@ mod tests {
         ] {
             assert_eq!(tag(bad), None);
         }
-        assert_eq!(project().split('/').count(), 2);
+        assert_eq!(address(project()).as_deref(), Some(project()));
+    }
+    #[test]
+    fn test_versions() {
+        assert!(newer("0.2.0-beta.10", "0.2.0-beta.9") && newer("0.2.0-rc.1", "0.2.0-beta.9"));
+        assert!(newer("0.2.0-beta.1", "0.2.0-beta") && newer("0.3.0-beta.1", "0.2.0"));
+        assert!(!newer("0.2.0-beta.1", "0.2.0") && !newer("0.2.0-beta.1", "0.2.0-beta.1"));
+        for bad in ["1.0-", "1.0-a..b", "1.0-a/b", "1.0-é", "1.0-a b", "-beta"] {
+            assert_eq!(parts(bad), None, "{bad}");
+        }
+        let list =
+            br#"[{"tag_name":"v0.2.0"},{"tag_name":"v0.9.0","draft":true},{"tag_name":"odd"},
+            {"tag_name":"v0.3.0-beta.2","prerelease":true},{"tag_name":"v0.3.0-beta.1"}]"#;
+        assert_eq!(newest(list).as_deref(), Some("0.3.0-beta.2"));
+        assert_eq!(newest(b"[]"), None);
+        assert_eq!(newest(b"{}"), None);
+    }
+    #[test]
+    fn addresses() {
+        for good in [
+            "a-b/c.d",
+            " https://github.com/a-b/c.d/ ",
+            "github.com/a-b/c.d.git",
+        ] {
+            assert_eq!(address(good).as_deref(), Some("a-b/c.d"), "{good}");
+        }
+        for bad in [
+            "",
+            "a",
+            "a/",
+            "/b",
+            "a/b/c",
+            "a/..",
+            "a/b?c",
+            "https://example.com/a/b",
+            "a/b c",
+        ] {
+            assert_eq!(address(bad), None, "{bad}");
+        }
     }
     #[test]
     fn once_a_day() {
@@ -185,6 +283,8 @@ mod tests {
                 .and_then(|b| tag(&b))
                 .is_some()
         );
+        let list = get(HOST, "/repos/rust-lang/rust/releases?per_page=3");
+        assert!(list.and_then(|b| newest(&b)).is_some());
         assert!(get(HOST, "/no/such/page").is_none());
     }
 }

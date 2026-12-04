@@ -3,11 +3,36 @@
 //!
 //! Built after the program itself, with SWIFTFIND_FILES naming the folder that holds the files.
 #![windows_subsystem = "windows"]
+// Parts of the program itself, which also has uses for what isn't needed here.
+#[allow(dead_code)]
+#[path = "../fonts.rs"]
+mod fonts;
+#[path = "../glass.rs"]
+mod glass;
+#[allow(dead_code)]
+#[path = "../theme.rs"]
+mod theme;
+#[allow(dead_code)]
+#[path = "../titlebar.rs"]
+mod titlebar;
+#[allow(dead_code)]
+#[path = "../wizard.rs"]
+mod wizard;
+mod ui {
+    pub use crate::fonts::{fonts, icon_font, symbol};
+}
+/// Choosing keys, which the title bar has to know about, is for the program only.
+mod keys {
+    pub static CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    pub fn catch(_: u32) {}
+}
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 use windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+use wizard::{Choices, End, Task};
 
 const FILES: [(&str, &[u8]); 5] = [
     (
@@ -50,27 +75,51 @@ fn say(text: &str, kind: u32) -> i32 {
     }
 }
 
+const RUNNING: &str = "Swiftfind is still running. Close it and try again.";
+
 fn unpack(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for (name, data) in FILES {
-        let to = dir.join(name);
-        let tmp = dir.join(format!("{name}.new"));
-        std::fs::write(&tmp, data).map_err(|e| format!("{name}: {e}"))?;
-        // A program that is just closing holds its file for another moment.
-        let mut tries = 0;
-        while let Err(e) = std::fs::rename(&tmp, &to) {
-            tries += 1;
-            if tries > 50 {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(format!("{name}: {e}"));
-            }
-            std::thread::sleep(Duration::from_millis(100));
+    // Nothing is replaced until everything is there.
+    let new = |name: &str| dir.join(format!("{name}.new"));
+    let written = FILES
+        .iter()
+        .try_for_each(|(name, data)| {
+            std::fs::write(new(name), data).map_err(|e| format!("{name}: {e}"))
+        })
+        .and_then(|()| {
+            FILES
+                .iter()
+                .try_for_each(|(name, _)| put(&new(name), &dir.join(name)))
+        });
+    if written.is_err() {
+        for (name, _) in FILES {
+            let _ = std::fs::remove_file(new(name));
         }
+    }
+    written
+}
+
+fn put(from: &Path, to: &Path) -> Result<(), String> {
+    // A program that is just closing holds its file for another moment.
+    let mut tries = 0;
+    while let Err(e) = std::fs::rename(from, to) {
+        tries += 1;
+        if tries > 50 {
+            let program = to.extension().is_some_and(|x| x == "exe");
+            return Err(
+                if program && e.kind() == std::io::ErrorKind::PermissionDenied {
+                    RUNNING.into()
+                } else {
+                    format!("{}: {e}", to.display())
+                },
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
 }
 
-fn install(dir: &Path) -> Result<(), String> {
+fn install(dir: &Path, extra: &[&str]) -> Result<(), String> {
     let exe = dir.join("swiftfind.exe");
     if exe.exists() {
         let _ = Command::new(&exe).arg("--quit").status();
@@ -78,12 +127,13 @@ fn install(dir: &Path) -> Result<(), String> {
     unpack(dir)?;
     let done = Command::new(&exe)
         .arg("--register")
+        .args(extra)
         .status()
         .is_ok_and(|s| s.success());
     if done {
         Ok(())
     } else {
-        Err("The files are in place, but the Start menu or path entry could not be made.".into())
+        Err("The files are in place, but a shortcut, the path entry or the start with Windows could not be set up.".into())
     }
 }
 
@@ -111,18 +161,50 @@ fn main() {
     else {
         return fail("There is no folder for this person's programs.");
     };
-    let question = format!(
-        "Install Swiftfind {} for you?\n\n{}",
-        env!("CARGO_PKG_VERSION"),
-        dir.display()
-    );
-    if !silent && say(&question, MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
+    if silent {
+        if let Err(m) = install(&dir, &[]) {
+            fail(&m);
+        }
         return;
     }
-    if let Err(m) = install(&dir) {
-        fail(&m);
-    }
-    if !silent {
+    let task = if dir.join("swiftfind.exe").exists() {
+        Task::Update
+    } else {
+        Task::Install
+    };
+    let to = dir.clone();
+    let work = move |c: Choices| {
+        let mut extra = vec![];
+        if task == Task::Install {
+            if c.start_with_windows {
+                extra.push("--autostart");
+            }
+            if c.desktop {
+                extra.push("--desktop");
+            }
+        }
+        install(&to, &extra)
+    };
+    let open = match wizard::show(task, env!("CARGO_PKG_VERSION"), work, None) {
+        End::Done(c) => c.open,
+        End::Nothing => false,
+        // Without a window of its own, Windows' plain ones have to do.
+        End::NoWindow => {
+            let question = format!(
+                "Install Swiftfind {} for you?\n\n{}",
+                env!("CARGO_PKG_VERSION"),
+                dir.display()
+            );
+            if say(&question, MB_OKCANCEL | MB_ICONQUESTION) != IDOK {
+                return;
+            }
+            if let Err(m) = install(&dir, &[]) {
+                fail(&m);
+            }
+            true
+        }
+    };
+    if open {
         let _ = Command::new(dir.join("swiftfind.exe")).spawn();
     }
 }

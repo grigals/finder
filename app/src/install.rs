@@ -1,11 +1,13 @@
 //! What installing adds to Windows besides the files, all for this person only: a Start menu shortcut, an entry in
 //! the list of installed apps, and the folder on the path so `sfind` works in a terminal.
 use crate::walk::wide;
+use crate::wizard::{self, Choices, End, Task};
 use crate::{com, shell, tray};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::Registry::*;
+use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const APP: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Swiftfind";
@@ -30,6 +32,14 @@ fn start_menu() -> Option<PathBuf> {
     )
 }
 
+fn on_desktop() -> Option<PathBuf> {
+    // Windows is asked, because the desktop may have been moved.
+    let mut p = std::ptr::null_mut();
+    let r = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, 0, std::ptr::null_mut(), &mut p) };
+    let dir = unsafe { com::taken(p) }.filter(|_| r >= 0)?;
+    Some(PathBuf::from(dir).join("Swiftfind.lnk"))
+}
+
 fn write(key: &str, name: &str, kind: u32, data: &[u8]) -> bool {
     unsafe {
         RegSetKeyValueW(
@@ -47,13 +57,19 @@ fn bytes(s: &str) -> Vec<u8> {
     wide(s).iter().flat_map(|c| c.to_le_bytes()).collect()
 }
 
-/// Called by the installer, from the installed program.
-pub fn register() -> bool {
+/// Called by the installer, from the installed program. An update leaves what was chosen before as it is.
+pub fn register(desktop: bool, autostart: bool) -> bool {
     let (Some(dir), Some(link)) = (here(), start_menu()) else {
         return false;
     };
     let exe = dir.join("swiftfind.exe").to_string_lossy().into_owned();
-    let ok = com::shortcut(&exe, &link.to_string_lossy()) & entries(&dir, true);
+    let mut ok = com::shortcut(&exe, &link.to_string_lossy()) & entries(&dir, true);
+    if desktop {
+        ok &= on_desktop().is_some_and(|l| com::shortcut(&exe, &l.to_string_lossy()));
+    }
+    if autostart {
+        ok &= shell::start_with_windows(true);
+    }
     changed();
     ok
 }
@@ -193,20 +209,38 @@ pub fn uninstall(silent: bool) {
         }
         return;
     }
-    if !silent
-        && ask(
-            "Remove Swiftfind from this PC?\n\nYour settings are kept.",
-            MB_YESNO | MB_ICONQUESTION,
-        ) != IDYES
-    {
-        return;
+    let gone = if silent {
+        remove(&dir, false).is_ok()
+    } else {
+        let d = dir.clone();
+        let work = move |c: Choices| remove(&d, c.settings);
+        match wizard::show(Task::Remove, env!("CARGO_PKG_VERSION"), work, None) {
+            End::Done(_) => true,
+            End::Nothing => false,
+            End::NoWindow => {
+                ask(
+                    "Remove Swiftfind from this PC?\n\nYour settings are kept.",
+                    MB_YESNO | MB_ICONQUESTION,
+                ) == IDYES
+                    && remove(&dir, false).is_ok()
+            }
+        }
+    };
+    if gone {
+        remove_self(&dir);
     }
+}
+
+fn remove(dir: &Path, settings: bool) -> Result<(), String> {
     tray::quit_other();
+    if tray::other_runs() {
+        return Err("Swiftfind is still running. Close it and try again.".into());
+    }
     shell::start_with_windows(false);
-    if let Some(l) = start_menu() {
+    for l in [start_menu(), on_desktop()].into_iter().flatten() {
         let _ = std::fs::remove_file(l);
     }
-    entries(&dir, false);
+    entries(dir, false);
     changed();
     if let Some(db) = crate::settings::db_file() {
         let _ = std::fs::remove_file(&db);
@@ -217,6 +251,9 @@ pub fn uninstall(silent: bool) {
             let _ = std::fs::remove_dir(d);
         }
     }
+    if settings && let Some(f) = crate::settings::file() {
+        remove_settings(&f);
+    }
     for f in [
         "sfind.exe",
         "LICENSE",
@@ -225,7 +262,25 @@ pub fn uninstall(silent: bool) {
     ] {
         let _ = std::fs::remove_file(dir.join(f));
     }
-    // This program can't delete itself while it runs.
+    Ok(())
+}
+
+/// Only what Swiftfind made itself; the folder goes when that leaves it empty.
+fn remove_settings(file: &Path) {
+    for f in [
+        file.to_path_buf(),
+        file.with_extension("bad.json"),
+        file.with_extension("tmp"),
+    ] {
+        let _ = std::fs::remove_file(f);
+    }
+    if let Some(d) = file.parent() {
+        let _ = std::fs::remove_dir(d);
+    }
+}
+
+/// This program can't delete itself while it runs.
+fn remove_self(dir: &Path) {
     if let Some(cmd) = shell::system_program("cmd.exe") {
         let (d, exe) = (dir.to_string_lossy(), dir.join("swiftfind.exe"));
         let line = format!(
@@ -237,9 +292,6 @@ pub fn uninstall(silent: bool) {
             .current_dir(std::env::temp_dir())
             .creation_flags(0x0800_0000)
             .spawn();
-    }
-    if !silent {
-        ask("Swiftfind was removed.", MB_OK | MB_ICONINFORMATION);
     }
 }
 
@@ -263,6 +315,22 @@ mod tests {
             "%A%\\x;C:\\b;"
         );
         assert_eq!(without("C:\\b;C:\\P\\Swiftfind2", d), None);
+    }
+
+    #[test]
+    fn removes_only_its_own_settings() {
+        let d = std::env::temp_dir().join(format!("swiftfind-remove-{}", std::process::id()));
+        let file = d.join("settings.json");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(&file, "{}").unwrap();
+        std::fs::write(d.join("settings.bad.json"), "x").unwrap();
+        std::fs::write(d.join("mine.txt"), "x").unwrap();
+        remove_settings(&file);
+        assert!(!file.exists() && !d.join("settings.bad.json").exists());
+        assert!(d.join("mine.txt").exists());
+        std::fs::remove_file(d.join("mine.txt")).unwrap();
+        remove_settings(&file);
+        assert!(!d.exists());
     }
 
     /// The whole round, in a part of the registry of its own.

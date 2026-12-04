@@ -18,6 +18,7 @@ mod list;
 mod menu;
 mod options;
 mod pages;
+mod space;
 
 pub const FILTERS: [(&str, &str); 8] = [
     ("All files", ""),
@@ -60,7 +61,17 @@ enum Tab {
     Index,
     Ai,
     Help,
+    Updates,
     About,
+}
+
+/// What came of looking for a newer version.
+#[derive(PartialEq, Clone, Copy)]
+enum Looking {
+    No,
+    Now,
+    Latest,
+    Failed,
 }
 
 enum Dialog {
@@ -76,6 +87,7 @@ enum Dialog {
     Organize,
     Options(options::Page),
     Duplicates,
+    Space,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -128,6 +140,7 @@ pub struct App {
     select_text: bool,
     dialog: Option<Dialog>,
     duplicates: duplicates::Page,
+    space: space::Page,
     /// The menu is to open.
     open_menu: bool,
     /// So is the list of ways to show results.
@@ -150,8 +163,7 @@ pub struct App {
     dragged: bool,
     quick_told: bool,
     news: Option<String>,
-    /// What came of looking for a newer version, when asked.
-    looked: Option<String>,
+    looking: Looking,
     hint_closed: bool,
     full_screen: bool,
     on_top: bool,
@@ -210,6 +222,7 @@ impl App {
             tray::start(ctx.clone());
         }
         let mut settings = settings;
+        settings.space_map |= args.dialog.as_deref() == Some("space-map");
         settings.preview |= args.dialog.as_deref() == Some("preview");
         if args.background {
             settings.tray = true;
@@ -217,9 +230,9 @@ impl App {
         let main = !transient && !args.new_window;
         let popup = main.then(|| Popup::new(engine.clone(), &ctx));
         if main && settings.updates && update::due(settings.update_checked) {
-            settings.update_checked = update::now();
             let c = ctx.clone();
-            update::check(false, move || c.request_repaint());
+            let wake = move || c.request_repaint();
+            update::check(&settings.update_from, settings.update_early, false, wake);
         }
         let pose = args.screenshot.is_some() && args.quick.is_some();
         let posing = pose.then(|| Popup::new(engine.clone(), &ctx));
@@ -281,14 +294,17 @@ impl App {
                 Some("places" | "exclude" | "index") => page(Tab::Index),
                 Some("ai") => page(Tab::Ai),
                 Some("syntax" | "keys" | "help") => page(Tab::Help),
+                Some("updates") => page(Tab::Updates),
                 Some("about") => page(Tab::About),
                 Some("duplicates" | "duplicates-confirm") => Some(Dialog::Duplicates),
+                Some("space" | "space-map") => Some(Dialog::Space),
                 Some("bookmark") => Some(Dialog::Bookmark {
                     name: String::new(),
                 }),
                 _ => None,
             },
             duplicates,
+            space: Default::default(),
             notice: None,
             logo: {
                 const N: usize = 72;
@@ -312,7 +328,7 @@ impl App {
             dragged: false,
             quick_told: false,
             news: None,
-            looked: None,
+            looking: Looking::No,
             icons: Icons::new(ctx, egui::ViewportId::ROOT, large),
             hint_closed: false,
             full_screen: false,
@@ -713,7 +729,9 @@ impl App {
                 name: self.text.clone(),
             });
         }
-        if hit(CTRL, Key::S) {
+        if hit(CTRL | SHIFT, Key::S) {
+            self.dialog = Some(Dialog::Space);
+        } else if hit(CTRL, Key::S) {
             self.export();
         }
         if hit(CTRL, Key::P) {
@@ -898,7 +916,9 @@ impl App {
             return false;
         }
         let narrow = theme::side_narrow(self.s.side_narrow, room);
-        let searching = self.dialog.is_none() || !matches!(self.dialog, Some(Dialog::Duplicates));
+        let copies = matches!(self.dialog, Some(Dialog::Duplicates));
+        let space = matches!(self.dialog, Some(Dialog::Space));
+        let searching = !copies && !space;
         theme::side_panel("side", narrow).show(ui, |ui| {
             if self.duplicates.confirm {
                 ui.disable();
@@ -910,9 +930,11 @@ impl App {
                 .show_separator_line(false)
                 .show(ui, |ui| {
                     ui.add_space(6.0);
-                    if theme::nav(ui, ui::symbol::COPIES, "Duplicates", None, !searching).clicked()
-                    {
+                    if theme::nav(ui, ui::symbol::COPIES, "Duplicates", None, copies).clicked() {
                         self.dialog = Some(Dialog::Duplicates);
+                    }
+                    if theme::nav(ui, ui::symbol::SPACE, "Space", None, space).clicked() {
+                        self.dialog = Some(Dialog::Space);
                     }
                     if theme::nav(ui, ui::symbol::SETTINGS, "Options", None, false).clicked() {
                         self.open_options(Tab::General);
@@ -1208,15 +1230,21 @@ impl eframe::App for App {
                 Instant::now(),
             ));
         }
-        if let Some((n, asked)) = update::NEWS.lock().take() {
-            match n {
-                update::News::Newer(v) => self.news = Some(v),
-                update::News::Latest if asked => {
-                    self.looked = Some("This is the newest version".into())
-                }
-                update::News::Unknown if asked => self.looked = Some("Couldn't find out".into()),
-                _ => {}
+        if let Some(f) = update::FOUND.lock().take()
+            && f.from == self.s.update_from
+        {
+            if f.news != update::News::Unknown {
+                self.s.update_checked = update::now();
             }
+            self.looking = match f.news {
+                update::News::Latest => Looking::Latest,
+                update::News::Unknown if f.asked => Looking::Failed,
+                _ => Looking::No,
+            };
+            self.news = match f.news {
+                update::News::Newer(v) => Some(v),
+                _ => None,
+            };
         }
         ctx.set_theme(preference(self.s.theme));
         titlebar::set(ui.visuals().dark_mode, self.s.theme != Theme::System);
@@ -1235,7 +1263,7 @@ impl eframe::App for App {
         self.icons.receive(&ctx);
         self.receive();
         self.keys(&ctx);
-        if self.options(ui) || self.duplicates(ui) {
+        if self.options(ui) || self.duplicates(ui) || self.space(ui) {
             self.finish(&ctx);
             return;
         }
