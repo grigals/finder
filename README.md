@@ -1,51 +1,61 @@
+<div align="center">
+
+<img src="app/icons/colour/icon.svg" width="96" height="96" alt="">
+
 # Swiftfind
 
+**Every file on your PC, as fast as you can type.**
+
 A very fast file and folder search for Windows: a million names in a few milliseconds, as you type.
-Written in Rust with [egui](https://github.com/emilk/egui), inspired by [Everything](https://www.voidtools.com/)
-and not affiliated with voidtools.
 
-![Typing a search in the main window](docs/screenshots/main.gif)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-5B8CFF)](LICENSE)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-5B8CFF)](#install)
+[![Rust 2024](https://img.shields.io/badge/Rust-2024-5B8CFF)](app/Cargo.toml)
 
-## Features
+<img src="docs/screenshots/main.gif" alt="Typing a search in the main window">
 
-- Searches names and paths as you type, across all fixed drives or chosen folders
-- Filters, wildcards, regex, sizes, dates, duplicates and file contents
-- Glance, a quick search over any program, on a hotkey of your choice
-- Glass windows on Windows 11, as see-through as you like, in light and dark, with a colour of your choice
-- A list of categories and bookmarks at the side, which collapses to symbols; compact rows and text size
-- Keeps the index up to date while it runs, and catches up quickly at the next start (NTFS change journal)
-- Picks up USB drives when they are plugged in, and lets go of them when you eject them
-- Finds duplicate files in chosen folders, and moves the ones you select to the Recycle Bin (`Ctrl+Shift+D`)
-- Shows what takes up space, folder by folder, as a list or a map (`Ctrl+Shift+S`)
-- Preview pane, and drag and drop to other programs
-- Command line search (`sfind`) and a built-in MCP server, so AI tools can search your files
-- Works without administrator rights; with them, it reads NTFS drives directly
+</div>
+
+## What it does
+
+- **Searches as you type:** names and paths across all fixed drives or the folders you choose
+- **Finds anything:** filters, wildcards, regex, sizes, dates, duplicates and text inside files
+- **Glance:** a quick search over any program, on a hotkey of your choice
+- **Duplicates:** finds copies in chosen folders and moves the ones you pick to the Recycle Bin (`Ctrl+Shift+D`)
+- **Disk Space:** what takes up room, folder by folder, as a list or as blocks (`Ctrl+Shift+S`)
+- **Always up to date:** follows changes while it runs and catches up quickly at the next start (NTFS change journal)
+- **USB drives:** picked up when plugged in, let go when you eject them
+- **Preview pane,** and drag and drop to other programs
+- **Command line and AI tools:** `sfind`, and a built-in MCP server so AI tools can search your files
+- **Looks at home on Windows:** light and dark, your accent colour, and Acrylic or Mica glass on Windows 11
+- **No administrator needed;** with administrator rights it reads NTFS drives directly
+- **Private:** nothing leaves your PC except the update check, which can be turned off
 
 ## Glance
 
 `Ctrl+Alt+Space` opens Glance from any program. Installed apps come first, then files and folders.
 
-![Opening Glance and typing a search](docs/screenshots/glance.gif)
+<img src="docs/screenshots/glance.gif" alt="Opening Glance and typing a search">
 
-| Keys | Do |
-|---|---|
-| `Enter` | open |
-| `Ctrl+Enter` | show in folder |
-| `Alt+Enter` | all results in the main window |
+| Keys | Action |
+| --- | --- |
+| `Enter` | Open |
+| `Ctrl+Enter` | Open file location |
+| `Alt+Enter` | All results in the main window |
 
-Right-click a result for more. The hotkey, the number of results and the glass are under **Settings > Glance**
+Right-click a result for more. The hotkey, the number of results and the glass are under Settings > Glance
 (`Ctrl+,` in the main window). Closing the main window leaves Swiftfind in the notification area, so that the hotkey
-keeps working; that can be changed under **Settings > General**.
+keeps working; that can be changed under Settings > General.
 
 ## Searching
 
 Terms can be combined. `*.exe path:program wordc` finds the programs with `wordc` in their name that are somewhere under
 a path containing `program`:
 
-![Results for *.exe path:program wordc](docs/screenshots/search.png)
+<img src="docs/screenshots/search.png" alt="Results for *.exe path:program wordc">
 
 | Search | Finds |
-|---|---|
+| --- | --- |
 | `report 2024` | names with both words |
 | `jpg\|png` | either one |
 | `report !draft` | `report` without `draft` |
@@ -69,16 +79,19 @@ Files with the same contents, in the folders you choose, of any kind or only the
 by date, folder or name, such as every `photo (1).jpg` beside its `photo.jpg`, then move them to the Recycle Bin all at
 once or one group at a time. One copy always stays, unless you confirm, each time, that you want every copy gone.
 
-![Duplicates found in a folder of photos](docs/screenshots/duplicates.png)
+<img src="docs/screenshots/duplicates.png" alt="Duplicates found in a folder of photos">
 
-## Space
+## Disk Space
 
-What takes up space, starting at your drives: the largest folders and files first, as a list or as blocks. Click a
+What takes up room, starting at your drives: the largest folders and files first, as a list or as blocks. Click a
 folder to look inside. The sizes come from the index, so there is nothing to scan. Online-only files aren't counted.
 
-## Settings
+## Make it yours
 
-![The Appearance page in dark](docs/screenshots/options.png)
+<img src="docs/screenshots/options.png" alt="The Appearance settings">
+
+Settings apply at once. They live in `%APPDATA%\Swiftfind\settings.json`, a text file you can edit; changes count
+within a few seconds while Swiftfind runs. The index is kept in `%LOCALAPPDATA%\Swiftfind`.
 
 ## Speed
 
@@ -86,7 +99,7 @@ The index is kept in memory, so searches don't touch the disk (except `content:`
 With a million made-up files and folders, on one PC:
 
 | Search | Hits | Time |
-|---|---:|---:|
+| --- | ---: | ---: |
 | `report` | 81,067 | 2.4 ms |
 | `holiday jpg !draft` | 5,806 | 3.5 ms |
 | `dm:2019` | 157,744 | 5.3 ms |
@@ -109,7 +122,7 @@ sfind -n 20 --sort size "ext:pdf dm:thisyear"
 `swiftfind.exe` has options too:
 
 | Option | Does |
-|---|---|
+| --- | --- |
 | `--search <text>` | starts with a search |
 | `--root <folder>` | indexes only this folder (can be repeated) |
 | `--new` | opens another window |
@@ -125,48 +138,57 @@ To add Swiftfind to Claude Code, use the full path to the program:
 claude mcp add --scope user swiftfind -- "C:\path\to\swiftfind.exe" --mcp
 ```
 
-## Settings and privacy
+## Install
 
-- Settings are in `%APPDATA%\Swiftfind\settings.json`, a text file that can be edited. Changes count within a few
-  seconds while Swiftfind runs.
-- The index is in `%LOCALAPPDATA%\Swiftfind`.
-- Once a day Swiftfind asks github.com whether there is a newer release, and tells you if so. It downloads nothing.
-  You can turn this off under **Settings > Updates**, and also choose to hear about test versions.
-- If Swiftfind crashes, it tries to write a small report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC;
-  at most 10 are kept, for up to 30 days and 512 KB in total. A report can contain file names, so check it before
-  sharing.
+Run `swiftfind-vx.y.z-setup.exe` from the [newest release](https://github.com/grigals/swiftfind/releases). It installs
+for the current user and needs no administrator rights; remove it again in Windows Settings > Apps. The installer is
+not code-signed, so Windows SmartScreen may warn about it.
 
-## Building
+If Swiftfind ever crashes, it writes a short report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC; at
+most 10 are kept, for up to 30 days. A report can contain file names, so check it before sharing.
 
-Windows only. You need Rust 1.95 or newer with the MSVC toolchain, and the Visual Studio C++ Build Tools.
-Run these in `app/`:
+## Updates
 
-```powershell
-cargo build --release
-```
+Swiftfind looks for a new release once a day and only tells you. When you press **Update**, it downloads the setup,
+checks it against GitHub's SHA-256 checksum, closes, installs the new version and opens again. In Settings > Updates
+you can switch the check off or include test versions. Releases from another GitHub address are shown there but never
+installed.
 
-```powershell
-cargo test
-```
+## Build
+
+Windows only. Needs Rust 1.95 or newer and the Visual Studio C++ build tools.
 
 ```powershell
-cargo clippy --all-targets -- -D warnings
+cd app
+cargo build --release --locked
 ```
 
-The first makes `swiftfind.exe` and `sfind.exe` in `app/target/release`.
+That makes `swiftfind.exe` and `sfind.exe` in `app/target/release`. Before pushing, run `cargo test` and
+`cargo clippy --all-targets -- -D warnings`.
 
-To try a change before CI runs, run this from the repository folder. Give a branch name to build that branch from GitHub
-in a folder of its own beside this one, and `-Check` to also run formatting, lints and tests. It starts the new build in
-place of the running Swiftfind and tidies `app/target` once it grows past 8 GB.
+<details>
+<summary>Trying a change and making a release</summary>
+
+`scripts\try.ps1` builds a branch on this PC and starts it in place of the running Swiftfind, so a change can be tried
+before CI runs. Give it a branch name to build that branch from GitHub in a folder of its own beside this one, and
+`-Check` to also run formatting, lints and tests. It tidies `app/target` once it grows past 8 GB.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\try.ps1 some-branch
 ```
 
 GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, set the version in
-`app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. Releases are not
-code-signed, so Windows may show a warning.
+`app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. The release workflow
+publishes the installer that CI on main built, with `SHA256SUMS.txt`.
+
+</details>
+
+## Disclaimer
+
+Swiftfind is provided as is, without warranty of any kind. Moving duplicates to the Recycle Bin is your choice; check
+what you selected first. Swiftfind is inspired by [Everything](https://www.voidtools.com/) and is not affiliated with
+or endorsed by voidtools, Microsoft, Google or any other company.
 
 ## Licence
 
-[MIT](LICENSE). Bundled libraries and fonts keep their own licences.
+[MIT](LICENSE). Built with [egui](https://github.com/emilk/egui); bundled libraries and fonts keep their own licences.
