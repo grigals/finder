@@ -45,6 +45,12 @@ pub mod symbol {
     pub const OPEN: &str = "\u{e8a7}";
     pub const SPACE: &str = "\u{eb05}";
     pub const NEXT: &str = "\u{e76c}";
+    pub const CUT: &str = "\u{e8c6}";
+    pub const RENAME: &str = "\u{e8ac}";
+    pub const OPEN_FILE: &str = "\u{e8e5}";
+    pub const FOLDER_OPEN: &str = "\u{e838}";
+    pub const ADMIN: &str = "\u{e7ef}";
+    pub const PROPERTIES: &str = "\u{e90f}";
 }
 
 pub fn icon_font(size: f32) -> FontId {

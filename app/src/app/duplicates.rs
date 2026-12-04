@@ -9,7 +9,7 @@ use crate::duplicates::{
 use crate::preview::{Item, Preview};
 use crate::query::{AUDIO, DOC, EXE, PIC, VIDEO, ZIP};
 use crate::theme::{self, Look, bold, pal};
-use crate::ui::{accent, paint_button, shade, symbol};
+use crate::ui::{accent, compact_menu, menu_item, paint_button, shade, symbol};
 use crate::{recycle, shell};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Rect, Sense, Vec2, pos2, vec2,
@@ -620,16 +620,18 @@ impl Page {
             shell::open(&c.path);
         }
         resp.on_hover_text(&c.path).context_menu(|ui| {
-            if ui.button("Open").clicked() {
+            compact_menu(ui);
+            if menu_item(ui, symbol::OPEN_FILE, "Open", "") {
                 shell::open(&c.path);
             }
-            if ui.button("Open Path").clicked() {
+            if menu_item(ui, symbol::FOLDER_OPEN, "Open file location", "") {
                 shell::open_in_folder(&c.path);
             }
-            if ui.button("Copy Full Name").clicked() {
+            if menu_item(ui, symbol::LINK, "Copy full name", "") {
                 shell::copy_text(&c.path);
             }
-            if ui.button("Properties").clicked() {
+            ui.separator();
+            if menu_item(ui, symbol::PROPERTIES, "Properties", "") {
                 shell::properties(&c.path);
             }
         });
