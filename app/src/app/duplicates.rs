@@ -596,15 +596,27 @@ impl Page {
         }
         let room = Rect::from_x_y_ranges(r.left()..=right, r.y_range());
         let p = p.with_clip_rect(room.intersect(p.clip_rect()));
-        let n = p.text(
-            pos2(r.left() + 46.0, y),
+        // The folders of a group start in one column, so they are easy to compare.
+        let name_x = r.left() + 46.0;
+        let widest = group
+            .copies
+            .iter()
+            .map(|c| {
+                let g = p.layout_no_wrap(parts(c).1.to_string(), font.clone(), weak);
+                g.size().x
+            })
+            .fold(0.0f32, f32::max)
+            .min(r.width() * 0.45);
+        let names = Rect::from_x_y_ranges(name_x..=name_x + widest, r.y_range());
+        p.with_clip_rect(names.intersect(p.clip_rect())).text(
+            pos2(name_x, y),
             Align2::LEFT_CENTER,
             file,
             font.clone(),
             ui.visuals().text_color(),
         );
         p.text(
-            pos2(n.right() + 12.0, y),
+            pos2(name_x + widest + 16.0, y),
             Align2::LEFT_CENTER,
             folder,
             font,
@@ -799,7 +811,8 @@ impl Page {
             }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                go = primary(ui, "", "Move", true);
+                let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                go = primary(ui, symbol::BIN, "Move to Recycle Bin", true) || enter;
                 no = theme::button(ui, "", "Cancel", Look::Quiet, true);
             });
         });
@@ -835,7 +848,8 @@ impl Page {
             );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                go = primary(ui, "", "Select all copies", true);
+                let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                go = primary(ui, "", "Select all copies", true) || enter;
                 no = theme::button(ui, "", "Cancel", Look::Quiet, true);
             });
         });
