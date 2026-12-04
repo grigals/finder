@@ -65,7 +65,9 @@ a path containing `program`:
 
 ## Duplicates
 
-Files with the same contents, in the folders you choose. One copy always stays.
+Files with the same contents, in the folders you choose, of any kind or only the file types you name. Select copies
+by date, folder or name, such as every `photo (1).jpg` beside its `photo.jpg`, then move them to the Recycle Bin all at
+once or one group at a time. One copy always stays, unless you confirm, each time, that you want every copy gone.
 
 ![Duplicates found in a folder of photos](docs/screenshots/duplicates.png)
 

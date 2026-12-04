@@ -922,7 +922,7 @@ impl App {
         let space = matches!(self.dialog, Some(Dialog::Space));
         let searching = !copies && !space;
         theme::side_panel("side", narrow).show(ui, |ui| {
-            if self.duplicates.confirm {
+            if self.duplicates.busy() {
                 ui.disable();
             }
             ui.spacing_mut().item_spacing.y = 2.0;

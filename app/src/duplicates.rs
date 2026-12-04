@@ -21,8 +21,8 @@ pub struct Want {
     pub skip: Vec<String>,
     /// Smaller files are left out.
     pub least: u64,
-    /// Extensions, separated by semicolons; empty for all.
-    pub kinds: &'static str,
+    /// Extensions in lower case, separated by semicolons; empty for all.
+    pub kinds: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -237,6 +237,70 @@ pub enum Keep {
     ShortestPath,
     /// All in this folder; groups with none there are left alone.
     In(String),
+    /// Those not named like a copy, such as `photo (1).jpg` beside `photo.jpg`.
+    Unnumbered,
+    /// Those whose names don't match any of these patterns, separated by semicolons, where `*` is any text and `?`
+    /// one character.
+    Unlike(String),
+}
+
+/// Extensions as typed, such as `.exe, *.dll; msi`, in the form [`Want::kinds`] takes.
+pub fn extensions(typed: &str) -> String {
+    let parts = typed.split([';', ',', ' ']).map(|e| {
+        e.trim()
+            .trim_start_matches('*')
+            .trim_start_matches('.')
+            .to_lowercase()
+    });
+    let mut seen = HashSet::new();
+    let v: Vec<String> = parts
+        .filter(|e| !e.is_empty() && seen.insert(e.clone()))
+        .collect();
+    v.join(";")
+}
+
+/// The part of a path after the last backslash.
+fn file_name(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// True for names such as `photo (1).jpg` and `notes (12)`, which Windows, browsers and Google Drive give copies.
+pub fn numbered(name: &str) -> bool {
+    let stem = match name.rsplit_once('.') {
+        Some((s, _)) if !s.is_empty() => s,
+        _ => name,
+    };
+    let Some(inner) = stem.strip_suffix(')') else {
+        return false;
+    };
+    let Some((before, n)) = inner.rsplit_once('(') else {
+        return false;
+    };
+    !before.trim_end().is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Whether a name matches a pattern where `*` is any text and `?` one character, ignoring case.
+pub fn like(name: &str, pattern: &str) -> bool {
+    let n: Vec<char> = name.to_lowercase().chars().collect();
+    let p: Vec<char> = pattern.trim().to_lowercase().chars().collect();
+    let (mut i, mut j) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while i < n.len() {
+        if j < p.len() && (p[j] == '?' || p[j] == n[i]) {
+            i += 1;
+            j += 1;
+        } else if j < p.len() && p[j] == '*' {
+            star = Some((j, i));
+            j += 1;
+        } else if let Some((sj, si)) = star {
+            j = sj + 1;
+            i = si + 1;
+            star = Some((sj, si + 1));
+        } else {
+            return false;
+        }
+    }
+    p[j..].iter().all(|&c| c == '*')
 }
 
 /// The copies a rule would remove. At least one of each group is never among them, and neither are delicate ones.
@@ -260,6 +324,19 @@ pub fn choose(groups: &[Group], keep: &Keep) -> HashSet<At> {
                 let dir = tidy(dir).to_lowercase() + "\\";
                 all.filter(|&k| c[k].path.to_lowercase().starts_with(&dir))
                     .collect()
+            }
+            Keep::Unnumbered => all.filter(|&k| !numbered(file_name(&c[k].path))).collect(),
+            Keep::Unlike(patterns) => {
+                let ps: Vec<&str> = patterns
+                    .split(';')
+                    .filter(|p| !p.trim().is_empty())
+                    .collect();
+                let hit = |k: usize| ps.iter().any(|p| like(file_name(&c[k].path), p));
+                if ps.is_empty() {
+                    vec![]
+                } else {
+                    all.filter(|&k| !hit(k)).collect()
+                }
             }
         };
         if !kept.is_empty() {
@@ -332,10 +409,12 @@ fn equal(a: &mut File, b: &mut File, cancel: &AtomicBool) -> Result<bool, String
     }
 }
 
-/// Hands each chosen copy to `recycle`, after comparing it byte by byte with one that stays.
+/// Hands each chosen copy to `recycle`, after comparing it byte by byte with one that stays. In the groups in `whole`,
+/// which the person chose to remove entirely, every copy may go; each is only checked to be unchanged since the scan.
 pub fn remove(
     groups: &[Group],
     chosen: &HashSet<At>,
+    whole: &HashSet<usize>,
     cancel: &AtomicBool,
     done: &AtomicUsize,
     recycle: impl Fn(&str) -> Result<(), String>,
@@ -345,6 +424,22 @@ pub fn remove(
         let (go, stay): (Vec<usize>, Vec<usize>) =
             (0..group.copies.len()).partition(|&k| chosen.contains(&(g, k)));
         if go.is_empty() {
+            continue;
+        }
+        if stay.is_empty() && whole.contains(&g) {
+            for k in go {
+                if cancel.load(Relaxed) {
+                    return out;
+                }
+                let c = &group.copies[k];
+                match last(c, group.size, &recycle) {
+                    Ok(()) => {
+                        out.removed.insert((g, k));
+                    }
+                    Err(why) => out.left.push((c.path.clone(), why)),
+                }
+                done.fetch_add(1, Relaxed);
+            }
             continue;
         }
         // Held until the group is done, so that the copy that stays can't go meanwhile, by whatever name.
@@ -380,6 +475,17 @@ pub fn remove(
         }
     }
     out
+}
+
+/// Removes a copy that has no other copy left to compare with.
+fn last(c: &Copy, size: u64, recycle: &impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+    let f = hold(c, size, true)?;
+    recycle(&c.path)?;
+    drop(f);
+    if stat(&c.path).is_some() {
+        return Err("Windows didn't move it".into());
+    }
+    Ok(())
 }
 
 fn one(
@@ -500,6 +606,7 @@ mod tests {
         remove(
             &r.groups,
             chosen,
+            &HashSet::new(),
             &AtomicBool::new(false),
             &AtomicUsize::new(0),
             delete,
@@ -549,7 +656,7 @@ mod tests {
         w.skip = vec![t.path("skip") + "\\"];
         assert_eq!(names(&scan(&w)), [["x.jpg", "x.txt"]]);
         w.skip.clear();
-        w.kinds = "txt;md";
+        w.kinds = extensions(".TXT, *.md");
         w.least = 5;
         assert_eq!(names(&scan(&w)), [["x.txt", "x.txt"]]);
         assert_eq!(scan(&t.want(&["missing"])).unread, 1);
@@ -599,6 +706,67 @@ mod tests {
         let dir = Keep::In("d:\\pics\\".into());
         assert_eq!(choose(&g, &dir), set(&[(0, 0), (0, 1)]));
         assert!(choose(&g, &Keep::In("D:\\Pic".into())).is_empty());
+    }
+    #[test]
+    fn rules_by_name() {
+        let g = [
+            group(&[
+                ("D:\\a\\photo (1).jpg", 1, false),
+                ("D:\\b\\photo.jpg", 1, false),
+                ("D:\\c\\photo (12).jpg", 1, false),
+            ]),
+            // All are numbered, so none is chosen.
+            group(&[("D:\\x (1)", 1, false), ("D:\\y (2)", 1, false)]),
+            group(&[("D:\\Copy of z.txt", 1, false), ("D:\\z.txt", 1, false)]),
+        ];
+        assert_eq!(choose(&g, &Keep::Unnumbered), set(&[(0, 0), (0, 2)]));
+        let copy_of = Keep::Unlike("copy of *; * (1).*".into());
+        assert_eq!(choose(&g, &copy_of), set(&[(0, 0), (2, 0)]));
+        assert!(choose(&g, &Keep::Unlike(" ; ".into())).is_empty());
+    }
+    #[test]
+    fn names_and_patterns() {
+        for n in ["a (1).jpg", "a(2).jpg", "notes (12)", "a.b (3).txt"] {
+            assert!(numbered(n), "{n}");
+        }
+        for n in [
+            "(1).jpg",
+            "a (x).jpg",
+            "a ().jpg",
+            "a (1) b.jpg",
+            "a.jpg",
+            "a (1).jpg.bak",
+        ] {
+            assert!(!numbered(n), "{n}");
+        }
+        assert!(like("Photo (1).JPG", "* (?).jpg"));
+        assert!(like("Copy of a", "copy of *") && like("abc", "a*c") && like("abc", "*"));
+        assert!(!like("abc", "a?") && !like("abcd", "a*c") && !like("", "?"));
+        assert_eq!(extensions(" .EXE, *.dll;msi exe"), "exe;dll;msi");
+    }
+    #[test]
+    fn whole_groups_go_only_when_asked() {
+        let t = Temp::new("whole");
+        t.file("a", "same");
+        t.file("b", "same");
+        let r = scan(&t.want(&[""]));
+        let all = set(&[(0, 0), (0, 1)]);
+        let go = |whole: &[usize]| {
+            remove(
+                &r.groups,
+                &all,
+                &whole.iter().copied().collect(),
+                &AtomicBool::new(false),
+                &AtomicUsize::new(0),
+                delete,
+            )
+        };
+        assert!(go(&[1]).removed.is_empty());
+        t.file("b", "longer");
+        let o = go(&[0]);
+        assert_eq!(o.removed, set(&[(0, 0)]));
+        assert_eq!(o.left[0].1, "It has changed since the scan");
+        assert!(!t.0.join("a").exists() && t.0.join("b").exists());
     }
     #[test]
     fn rules_keep_delicate_ones() {
@@ -697,6 +865,7 @@ mod tests {
             remove(
                 &r.groups,
                 &set(&[(0, 1)]),
+                &HashSet::new(),
                 &AtomicBool::new(false),
                 &AtomicUsize::new(0),
                 f,
@@ -730,6 +899,7 @@ mod tests {
         let o = remove(
             &r.groups,
             &set(&[(0, 1)]),
+            &HashSet::new(),
             &AtomicBool::new(false),
             &AtomicUsize::new(0),
             |p| s.recycle(p),
