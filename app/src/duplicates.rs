@@ -237,8 +237,8 @@ pub enum Keep {
     ShortestPath,
     /// All in this folder; groups with none there are left alone.
     In(String),
-    /// Those not named like a copy, such as `photo (1).jpg` beside `photo.jpg`.
-    Unnumbered,
+    /// Those not named like a copy of another, such as `photo (1).jpg` or `photo - Copy.jpg` beside `photo.jpg`.
+    Originals,
     /// Those whose names don't match any of these patterns, separated by semicolons, where `*` is any text and `?`
     /// one character.
     Unlike(String),
@@ -264,19 +264,111 @@ fn file_name(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }
 
-/// True for names such as `photo (1).jpg` and `notes (12)`, which Windows, browsers and Google Drive give copies.
-pub fn numbered(name: &str) -> bool {
-    let stem = match name.rsplit_once('.') {
-        Some((s, _)) if !s.is_empty() => s,
-        _ => name,
-    };
-    let Some(inner) = stem.strip_suffix(')') else {
-        return false;
-    };
-    let Some((before, n)) = inner.rsplit_once('(') else {
-        return false;
-    };
-    !before.trim_end().is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+/// The word for "copy" that Windows Explorer puts after " - " in its main languages, in lower case.
+const COPY_WORDS: [&str; 18] = [
+    "copy",
+    "kopie",
+    "copie",
+    "copia",
+    "cópia",
+    "kopia",
+    "kopio",
+    "kopi",
+    "kopya",
+    "kópia",
+    "másolat",
+    "копия",
+    "копія",
+    "αντίγραφο",
+    "コピー",
+    "副本",
+    "복사본",
+    "העתק",
+];
+
+/// A name in lower case, split into the part before the last dot and the extension; `.gitignore` is all stem.
+fn stem_and_ext(name: &str) -> (String, String) {
+    let n = name.to_lowercase();
+    match n.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.into(), e.into()),
+        _ => (n, String::new()),
+    }
+}
+
+fn digits(t: &str) -> bool {
+    !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `2nd`, `3rd`, `14th` and the like.
+fn ordinal(t: &str) -> bool {
+    ["st", "nd", "rd", "th"]
+        .iter()
+        .any(|s| t.strip_suffix(s).is_some_and(digits))
+}
+
+/// True for names that say by themselves that they are a copy:
+/// - `photo (1).jpg`, `photo(1).jpg`: browsers, Windows "Keep both", Google Drive, KDE.
+/// - `photo - Copy.jpg`, `photo - Copy (2).jpg`, `photo - Kopie.jpg`: Windows Explorer, in its languages.
+/// - `Copy of photo.jpg`, `Copy (2) of photo.jpg`: older Windows.
+/// - `photo (copy).jpg`, `photo (another copy).jpg`, `photo (3rd copy).jpg`, `photo (copy 2).jpg`: GNOME Files.
+/// - `photo (Ann's conflicted copy 2026-04-15).jpg`: Dropbox and Nextcloud.
+/// - `photo.sync-conflict-20260415-101010-ABCDEFG.jpg`: Syncthing.
+pub fn copy_named(name: &str) -> bool {
+    let (stem, _) = stem_and_ext(name);
+    let s = stem.trim_end();
+    if s.contains("conflicted copy") || name.to_lowercase().contains(".sync-conflict-") {
+        return true;
+    }
+    if let Some(inner) = s.strip_suffix(')')
+        && let Some((before, tag)) = inner.rsplit_once('(')
+        && !before.trim().is_empty()
+    {
+        let tag = tag.trim();
+        let gnome = tag == "copy"
+            || tag == "another copy"
+            || tag.strip_prefix("copy ").is_some_and(digits)
+            || tag.strip_suffix(" copy").is_some_and(ordinal);
+        if digits(tag) || gnome {
+            return true;
+        }
+    }
+    if let Some((before, tail)) = s.rsplit_once(" - ")
+        && !before.trim().is_empty()
+    {
+        let word = match tail.rsplit_once(" (") {
+            Some((w, n)) if n.strip_suffix(')').is_some_and(digits) => w,
+            _ => tail,
+        };
+        if COPY_WORDS.contains(&word) {
+            return true;
+        }
+    }
+    if let Some(rest) = s.strip_prefix("copy ") {
+        let rest = match rest.strip_prefix('(').and_then(|r| r.split_once(") ")) {
+            Some((n, r)) if digits(n) => r,
+            _ => rest,
+        };
+        if rest
+            .strip_prefix("of ")
+            .is_some_and(|r| !r.trim().is_empty())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when `name` is `other` with something added before the extension after a space, dash, underscore, bracket or
+/// dot, as copies are named where no rule above fits: `photo 2.jpg` and `photo copy.jpg` (macOS),
+/// `photo-LAPTOP.jpg` (OneDrive, with the computer's name), `photo_1.jpg`, `photo (Case Conflict).jpg`.
+fn named_after(name: &str, other: &str) -> bool {
+    let (s, e) = stem_and_ext(name);
+    let (os, oe) = stem_and_ext(other);
+    e == oe
+        && !os.trim().is_empty()
+        && s.strip_prefix(os.as_str())
+            .and_then(|r| r.chars().next())
+            .is_some_and(|c| " -_(.~".contains(c))
 }
 
 /// Whether a name matches a pattern where `*` is any text and `?` one character, ignoring case.
@@ -325,7 +417,13 @@ pub fn choose(groups: &[Group], keep: &Keep) -> HashSet<At> {
                 all.filter(|&k| c[k].path.to_lowercase().starts_with(&dir))
                     .collect()
             }
-            Keep::Unnumbered => all.filter(|&k| !numbered(file_name(&c[k].path))).collect(),
+            Keep::Originals => {
+                let names: Vec<&str> = c.iter().map(|x| file_name(&x.path)).collect();
+                all.filter(|&k| {
+                    !copy_named(names[k]) && !names.iter().any(|o| named_after(names[k], o))
+                })
+                .collect()
+            }
             Keep::Unlike(patterns) => {
                 let ps: Vec<&str> = patterns
                     .split(';')
@@ -715,19 +813,63 @@ mod tests {
                 ("D:\\b\\photo.jpg", 1, false),
                 ("D:\\c\\photo (12).jpg", 1, false),
             ]),
-            // All are numbered, so none is chosen.
+            // All are named like copies, so it can't tell and none is chosen.
             group(&[("D:\\x (1)", 1, false), ("D:\\y (2)", 1, false)]),
             group(&[("D:\\Copy of z.txt", 1, false), ("D:\\z.txt", 1, false)]),
+            // macOS and OneDrive copies are known by the original beside them.
+            group(&[
+                ("D:\\IMG_0321 2.JPG", 1, false),
+                ("D:\\Mac\\IMG_0321.jpg", 1, false),
+                ("D:\\IMG_0321 copy.JPG", 1, false),
+            ]),
+            group(&[
+                ("D:\\Report-LAPTOP7.docx", 1, false),
+                ("D:\\Report.docx", 1, false),
+            ]),
+            // Without the original, "Chapter 2" is a name of its own and "Chapter 12" is not one of "Chapter 1".
+            group(&[("D:\\Chapter 2.pdf", 1, false), ("D:\\Other.pdf", 1, false)]),
+            group(&[
+                ("D:\\Chapter 1.pdf", 1, false),
+                ("D:\\Chapter 12.pdf", 1, false),
+            ]),
+            // A copy of a copy goes, and the first copy stays when there is no original.
+            group(&[
+                ("D:\\a\\notes copy.txt", 1, false),
+                ("D:\\b\\notes copy 2.txt", 1, false),
+            ]),
         ];
-        assert_eq!(choose(&g, &Keep::Unnumbered), set(&[(0, 0), (0, 2)]));
+        assert_eq!(
+            choose(&g, &Keep::Originals),
+            set(&[(0, 0), (0, 2), (2, 0), (3, 0), (3, 2), (4, 0), (7, 1)])
+        );
         let copy_of = Keep::Unlike("copy of *; * (1).*".into());
         assert_eq!(choose(&g, &copy_of), set(&[(0, 0), (2, 0)]));
         assert!(choose(&g, &Keep::Unlike(" ; ".into())).is_empty());
     }
     #[test]
     fn names_and_patterns() {
-        for n in ["a (1).jpg", "a(2).jpg", "notes (12)", "a.b (3).txt"] {
-            assert!(numbered(n), "{n}");
+        for n in [
+            "a (1).jpg",
+            "a(2).jpg",
+            "notes (12)",
+            "a.b (3).txt",
+            "photo - Copy.jpg",
+            "photo - Copy (2).jpg",
+            "Photo - Kopie.JPG",
+            "photo - copie (3).png",
+            "rapport - Cópia.docx",
+            "Copy of photo.jpg",
+            "Copy (2) of photo.jpg",
+            "photo (copy).jpg",
+            "photo (another copy).jpg",
+            "photo (3rd copy).jpg",
+            "photo (22nd copy).jpg",
+            "photo (copy 2).jpg",
+            "Budget (Ann's conflicted copy 2026-04-15).xlsx",
+            "Budget (conflicted copy 2026-04-15 101010).xlsx",
+            "a.sync-conflict-20260415-101010-ABCDEFG.txt",
+        ] {
+            assert!(copy_named(n), "{n}");
         }
         for n in [
             "(1).jpg",
@@ -736,8 +878,28 @@ mod tests {
             "a (1) b.jpg",
             "a.jpg",
             "a (1).jpg.bak",
+            "IMG_0321 2.jpg",
+            "Hard copy.pdf",
+            "Report-LAPTOP.docx",
+            " - Copy.jpg",
+            "Copy of .jpg",
+            "Copyright notice.txt",
+            "Live - Encore.mp3",
+            "photo (copy x).jpg",
+            "photo (copies).jpg",
         ] {
-            assert!(!numbered(n), "{n}");
+            assert!(!copy_named(n), "{n}");
+        }
+        assert!(named_after("photo 2.jpg", "Photo.JPG") && named_after("a-PC.docx", "a.docx"));
+        assert!(named_after("a_1.txt", "a.txt") && named_after("a (Case Conflict).txt", "a.txt"));
+        for (n, o) in [
+            ("a.txt", "a.txt"),
+            ("ab.txt", "a.txt"),
+            ("a 2.png", "a.jpg"),
+            ("x 2.txt", ".txt"),
+            ("Chapter 12.pdf", "Chapter 1.pdf"),
+        ] {
+            assert!(!named_after(n, o), "{n} after {o}");
         }
         assert!(like("Photo (1).JPG", "* (?).jpg"));
         assert!(like("Copy of a", "copy of *") && like("abc", "a*c") && like("abc", "*"));

@@ -82,7 +82,7 @@ a path containing `program`:
 ## Duplicates
 
 Files with the same contents, in the folders you choose, of any kind or only the file types you name. Select copies
-by date, folder or name, such as every `photo (1).jpg` beside its `photo.jpg`, then move them to the Recycle Bin all at
+by date, folder or name, such as every `photo (1).jpg`, `photo - Copy.jpg` or `photo copy 2.jpg` beside its `photo.jpg`, then move them to the Recycle Bin all at
 once or one group at a time. One copy always stays, unless you confirm, each time, that you want every copy gone.
 
 <img src="docs/screenshots/duplicates.png" alt="Duplicates found in a folder of photos and downloads">
