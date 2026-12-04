@@ -5,7 +5,7 @@ use crate::engine::Engine;
 use crate::shell;
 use crate::space::{Row, Sizes, View, blocks, search};
 use crate::theme::{self, alpha, bold, mix, pal};
-use crate::ui::{icon_button, symbol};
+use crate::ui::{compact_menu, icon_button, menu_item, symbol};
 use eframe::egui::{
     self, Align, Align2, FontId, Key, Layout, Modifiers, Rect, Response, Sense, Stroke, StrokeKind,
     pos2, vec2,
@@ -280,31 +280,31 @@ fn act(resp: Response, row: &Row, v: &View) -> Option<Ask> {
     }
     let drive = v.trail.is_empty();
     resp.context_menu(|ui| {
-        ui.set_min_width(200.0);
+        compact_menu(ui);
         let path = v.path(row);
-        if row.dir && ui.button("Look inside").clicked() {
+        if row.dir && menu_item(ui, symbol::SPACE, "Look inside", "") {
             ask = Some(Ask::Into(row.name.clone()));
         }
-        if ui.button("Open").clicked() {
+        if menu_item(ui, symbol::OPEN_FILE, "Open", "") {
             ask = Some(Ask::Open(path.clone()));
         }
-        if !drive && ui.button("Show in folder").clicked() {
+        if !drive && menu_item(ui, symbol::FOLDER_OPEN, "Open file location", "") {
             ask = Some(Ask::Show(path.clone()));
         }
-        if row.dir && ui.button("Search in this folder").clicked() {
+        if row.dir && menu_item(ui, symbol::SEARCH, "Search in this folder", "") {
             ask = Some(Ask::Search(path.clone()));
         }
-        if ui.button("Copy full name").clicked() {
+        if menu_item(ui, symbol::LINK, "Copy full name", "") {
             ask = Some(Ask::Copy(path.clone()));
         }
         ui.separator();
         if !drive {
-            if ui.button("Delete").clicked() {
+            if menu_item(ui, symbol::BIN, "Delete", "") {
                 ask = Some(Ask::Recycle(path.clone()));
             }
             ui.separator();
         }
-        if ui.button("Properties").clicked() {
+        if menu_item(ui, symbol::PROPERTIES, "Properties", "") {
             ask = Some(Ask::Properties(path));
         }
     });

@@ -5,7 +5,10 @@ use crate::search::SortKey;
 use crate::settings::{Column, Settings, TEXT_SIZE, TEXT_SIZES};
 use crate::shell;
 use crate::theme::{self, alpha, bold, pal};
-use crate::ui::{bar, highlight, icon_button, icon_font, paint_button, shade, symbol};
+use crate::ui::{
+    bar, compact_menu, highlight, icon_button, icon_font, menu_item, menu_strip, paint_button,
+    shade, symbol,
+};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Modifiers, Pos2, Rect, Sense, Vec2, pos2, vec2,
 };
@@ -378,7 +381,7 @@ impl App {
                 self.sort_by(key);
             }
             r.context_menu(|ui| {
-                ui.set_min_width(180.0);
+                compact_menu(ui);
                 for (t, desc) in [("Sort ascending", false), ("Sort descending", true)] {
                     let on = self.s.sort == key && self.s.desc == desc;
                     if ui.selectable_label(on, t).clicked() {
@@ -537,50 +540,59 @@ impl App {
                 ui.weak("Nothing selected");
                 return;
             }
-            ui.set_min_width(220.0);
-            let groups: [&[(Act, &str, &str)]; 4] = [
-                &[
-                    (Act::Open, "Open", "Enter"),
-                    (Act::OpenFolder, "Open Path", "Ctrl+Enter"),
-                    (Act::Explore, "Explore", ""),
-                    (Act::Admin, "Run as Administrator", ""),
-                ],
-                &[
-                    (Act::Cut, "Cut", "Ctrl+X"),
-                    (Act::Copy, "Copy", "Ctrl+C"),
-                    (Act::CopyPath, "Copy Full Name", "Ctrl+Shift+C"),
-                    (Act::CopyName, "Copy Name", ""),
-                    (Act::CopyFolder, "Copy Path", ""),
-                ],
-                &[
-                    (Act::Rename, "Rename...", "F2"),
-                    (Act::Delete, "Delete", "Del"),
-                    (Act::DeleteForever, "Delete Permanently", "Shift+Del"),
-                ],
-                &[(Act::Properties, "Properties", "Alt+Enter")],
+            compact_menu(ui);
+            let strip = [
+                (Act::Cut, symbol::CUT, "Cut (Ctrl+X)"),
+                (Act::Copy, symbol::COPIES, "Copy (Ctrl+C)"),
+                (Act::Rename, symbol::RENAME, "Rename (F2)"),
+                (Act::Delete, symbol::BIN, "Delete (Del)"),
             ];
-            for (k, g) in groups.iter().enumerate() {
-                if k > 0 {
-                    ui.separator();
-                }
-                for (a, t, key) in g.iter() {
-                    if ui.add(egui::Button::new(*t).shortcut_text(*key)).clicked() {
+            let tips: Vec<(&str, &str)> = strip.iter().map(|s| (s.1, s.2)).collect();
+            if let Some(k) = menu_strip(ui, &tips) {
+                act = Some(strip[k].0);
+            }
+            let groups: [&[(Act, &str, &str, &str)]; 3] = [
+                &[
+                    (Act::Open, symbol::OPEN_FILE, "Open", "Enter"),
+                    (
+                        Act::OpenFolder,
+                        symbol::FOLDER_OPEN,
+                        "Open file location",
+                        "Ctrl+Enter",
+                    ),
+                    (Act::Explore, symbol::FOLDER, "Explore", ""),
+                    (Act::Admin, symbol::ADMIN, "Run as administrator", ""),
+                ],
+                &[
+                    (
+                        Act::CopyPath,
+                        symbol::LINK,
+                        "Copy full name",
+                        "Ctrl+Shift+C",
+                    ),
+                    (Act::CopyName, "", "Copy name", ""),
+                    (Act::CopyFolder, "", "Copy folder path", ""),
+                ],
+                &[(Act::DeleteForever, "", "Delete permanently", "Shift+Del")],
+            ];
+            for g in groups {
+                ui.separator();
+                for (a, icon, t, key) in g {
+                    if menu_item(ui, icon, t, key) {
                         act = Some(*a);
                     }
                 }
             }
             ui.separator();
-            for (t, key, all) in [
-                ("Select All", "Ctrl+A", true),
-                ("Invert Selection", "Ctrl+Shift+A", false),
-            ] {
-                if ui.add(egui::Button::new(t).shortcut_text(key)).clicked() {
-                    if all {
-                        self.select_all();
-                    } else {
-                        self.select_others();
-                    }
-                }
+            if menu_item(ui, "", "Select all", "Ctrl+A") {
+                self.select_all();
+            }
+            if menu_item(ui, "", "Invert selection", "Ctrl+Shift+A") {
+                self.select_others();
+            }
+            ui.separator();
+            if menu_item(ui, symbol::PROPERTIES, "Properties", "Alt+Enter") {
+                act = Some(Act::Properties);
             }
         });
         if let Some(a) = act {
