@@ -1,0 +1,5 @@
+# Shared by local, CI and release builds, so all of them compile the same way and share one cache.
+# The program carries its own C runtime and needs no Visual C++ install on the PC.
+# Cargo joins these flags with the ones in app/.cargo/config.toml, the local file of one PC that git ignores.
+[build]
+rustflags = ["-Ctarget-feature=+crt-static"]

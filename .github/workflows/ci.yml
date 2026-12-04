@@ -4,26 +4,37 @@ on:
   # Other branches are checked once, in their pull request.
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   workflow_dispatch:
   # Used by the release workflow.
   workflow_call:
+
+# A new push to a pull request stops the run of the push before it.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
   RUST_VERSION: "1.99.1"
-  RUSTFLAGS: "-Ctarget-feature=+crt-static"
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+  # Formatting, lints and tests. Runs side by side with build.
+  check:
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
       run:
         working-directory: app
+    env:
+      # The dev profile is tuned for fast local runs; here the tests take a second, so compile them quickly instead.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +46,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustup default $env:RUST_VERSION
 
-      # The compiled libraries are kept between runs. Only main saves them; other branches and tags read them.
+      # The compiled libraries are kept between runs, one cache per job. Only main saves them; other branches and tags read them.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app
@@ -49,6 +60,30 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+  # The release build, the zip contents and the installer.
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default $env:RUST_VERSION
+
+      # The compiled libraries are kept between runs, one cache per job. Only main saves them; other branches and tags read them.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build
         run: cargo build --release --locked
