@@ -284,25 +284,55 @@ impl App {
         });
     }
 
-    pub(super) fn hint(&mut self, ui: &mut egui::Ui) {
-        if let Some(v) = self.news.clone() {
-            egui::Frame::new()
-                .fill(pal(ui).soft())
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::symmetric(12, 6))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("Swiftfind {v} is available."));
-                        if ui.button("Show").clicked() {
-                            crate::update::open_page(&self.s.update_from, &v);
+    /// A new version, and how its update is going.
+    fn update_hint(&mut self, ui: &mut egui::Ui) {
+        let Some(r) = self.news.clone() else { return };
+        let stage = crate::update::stage();
+        egui::Frame::new()
+            .fill(pal(ui).soft())
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| match &stage {
+                    crate::update::Stage::Getting(share) => {
+                        ui.label(format!("Downloading Swiftfind {}", r.version));
+                        let bar = egui::ProgressBar::new(*share)
+                            .desired_width(120.0)
+                            .show_percentage();
+                        ui.add(bar);
+                    }
+                    crate::update::Stage::Installing => {
+                        ui.spinner();
+                        ui.label(format!(
+                            "Installing Swiftfind {}. It opens again by itself.",
+                            r.version
+                        ));
+                    }
+                    _ => {
+                        if let crate::update::Stage::Failed(e) = &stage {
+                            ui.colored_label(pal(ui).warn, e);
+                        } else {
+                            ui.label(format!("Swiftfind {} is available.", r.version));
+                        }
+                        if r.installable(&self.s.update_from) {
+                            if ui.button("Update").clicked() {
+                                let ctx = ui.ctx().clone();
+                                crate::update::install(r.clone(), move || ctx.request_repaint());
+                            }
+                        } else if ui.button("Show").clicked() {
+                            crate::update::open_page(&self.s.update_from, &r.version);
                             self.news = None;
                         }
                         if ui.button("Not now").clicked() {
                             self.news = None;
                         }
-                    });
+                    }
                 });
-        }
+            });
+    }
+
+    pub(super) fn hint(&mut self, ui: &mut egui::Ui) {
+        self.update_hint(ui);
         let took = self.e.status.lock().last_scan.unwrap_or_default();
         if self.hint_closed || self.transient || shell::elevated() || took < Duration::from_secs(8)
         {

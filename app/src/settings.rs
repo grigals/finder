@@ -222,6 +222,10 @@ fn dir(var: &str) -> Option<PathBuf> {
 pub fn file() -> Option<PathBuf> {
     Some(dir("APPDATA")?.join("settings.json"))
 }
+/// Where an update's setup is downloaded to.
+pub fn updates_dir() -> Option<PathBuf> {
+    Some(dir("LOCALAPPDATA")?.join("updates"))
+}
 pub fn db_file() -> Option<PathBuf> {
     Some(dir("LOCALAPPDATA")?.join("index.db"))
 }

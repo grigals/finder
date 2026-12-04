@@ -1,18 +1,146 @@
-//! Looks for a newer release. Nothing is downloaded or installed: the person is only told, and shown the page.
+//! Looks for a newer release, and on request downloads its setup, checks it against GitHub's checksum and starts it.
+//! Only Swiftfind's own releases install; those from another address are only shown.
 use crate::shell;
 use crate::walk::wide;
 use parking_lot::Mutex;
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 use windows_sys::Win32::Networking::WinHttp::*;
+use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
 
 const HOST: &str = "api.github.com";
 const DAY: u64 = 86_400;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum News {
-    Newer(String),
+    Newer(Release),
     Latest,
     Unknown,
+}
+
+/// A release and its setup.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Release {
+    pub version: String,
+    /// Where the setup is; empty when the release has none.
+    pub url: String,
+    pub size: u64,
+    /// GitHub's checksum of the setup, in lower-case hex.
+    pub sha256: Option<String>,
+}
+
+impl Release {
+    /// Only a setup from Swiftfind's own releases, with a checksum to check it against, is started.
+    pub fn installable(&self, from: &str) -> bool {
+        let own = format!("https://github.com/{}/releases/download/", project()).to_lowercase();
+        from.eq_ignore_ascii_case(project())
+            && self.sha256.is_some()
+            && self.url.to_lowercase().starts_with(&own)
+    }
+}
+
+/// Where an update is in being downloaded and installed.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub enum Stage {
+    #[default]
+    Idle,
+    /// The share downloaded so far.
+    Getting(f32),
+    /// The setup has started; it closes this program, installs and starts the new version.
+    Installing,
+    Failed(String),
+}
+static STAGE: Mutex<Stage> = Mutex::new(Stage::Idle);
+
+pub fn stage() -> Stage {
+    STAGE.lock().clone()
+}
+
+/// Downloads the release's setup, checks it and starts it, out of the way of the window.
+pub fn install(r: Release, wake: impl Fn() + Send + 'static) {
+    {
+        let mut s = STAGE.lock();
+        if matches!(*s, Stage::Getting(_) | Stage::Installing) {
+            return;
+        }
+        *s = Stage::Getting(0.0);
+    }
+    wake();
+    std::thread::spawn(move || {
+        let end = fetch(&r, &wake).and_then(|f| start(&f, r.sha256.as_deref().unwrap_or("")));
+        *STAGE.lock() = match end {
+            Ok(()) => Stage::Installing,
+            Err(e) => Stage::Failed(e),
+        };
+        wake();
+    });
+}
+
+fn fetch(r: &Release, wake: &impl Fn()) -> Result<PathBuf, String> {
+    let sum = r
+        .sha256
+        .as_deref()
+        .ok_or("This release has no checksum, so it can't be installed from here")?;
+    let (host, path) = r
+        .url
+        .strip_prefix("https://")
+        .and_then(|u| u.split_once('/'))
+        .ok_or("The download address isn't a secure one")?;
+    let dir = crate::settings::updates_dir().ok_or("There is no folder to download to")?;
+    // Setups downloaded before are no longer needed.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|_| "The download folder can't be made")?;
+    let mut shown = 0.0;
+    let bytes = download(host, &format!("/{path}"), r.size, |p| {
+        if p - shown >= 0.01 {
+            shown = p;
+            *STAGE.lock() = Stage::Getting(p.min(1.0));
+            wake();
+        }
+    })
+    .ok_or("The download didn't finish. Try again in a little while.")?;
+    if sha256(&bytes) != sum {
+        return Err("The download didn't match GitHub's checksum and was thrown away".into());
+    }
+    let file = dir.join(format!("swiftfind-{}-setup.exe", r.version));
+    std::fs::write(&file, &bytes).map_err(|_| "The download couldn't be saved")?;
+    Ok(file)
+}
+
+/// Starts the setup, once it is certain the file is still the one that was checked.
+fn start(file: &Path, sum: &str) -> Result<(), String> {
+    let now = std::fs::read(file).map_err(|_| "The downloaded setup is gone")?;
+    if sha256(&now) != sum {
+        return Err("The downloaded setup changed since it was checked".into());
+    }
+    std::process::Command::new(file)
+        .args(["/S", "/START"])
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "The setup couldn't be started".into())
+}
+
+/// SHA-256 by Windows itself, in lower-case hex.
+fn sha256(data: &[u8]) -> String {
+    let mut out = [0u8; 32];
+    let Ok(n) = u32::try_from(data.len()) else {
+        return String::new();
+    };
+    let status = unsafe {
+        BCryptHash(
+            BCRYPT_SHA256_ALG_HANDLE,
+            std::ptr::null(),
+            0,
+            data.as_ptr(),
+            n,
+            out.as_mut_ptr(),
+            32,
+        )
+    };
+    if status != 0 {
+        return String::new();
+    }
+    out.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// What the last look found, and where; taken by the window.
@@ -65,10 +193,10 @@ pub fn check(from: &str, early: bool, asked: bool, wake: impl FnOnce() + Send + 
         let found = if early {
             get(HOST, &format!("/repos/{from}/releases?per_page=30")).and_then(|b| newest(&b))
         } else {
-            get(HOST, &format!("/repos/{from}/releases/latest")).and_then(|b| tag(&b))
+            get(HOST, &format!("/repos/{from}/releases/latest")).and_then(|b| one(&b))
         };
         let news = match found {
-            Some(t) if newer(&t, env!("CARGO_PKG_VERSION")) => News::Newer(t),
+            Some(r) if newer(&r.version, env!("CARGO_PKG_VERSION")) => News::Newer(r),
             Some(_) => News::Latest,
             None => News::Unknown,
         };
@@ -77,23 +205,51 @@ pub fn check(from: &str, early: bool, asked: bool, wake: impl FnOnce() + Send + 
     });
 }
 
-fn tag(b: &[u8]) -> Option<String> {
-    version(&serde_json::from_slice(b).ok()?)
+fn one(b: &[u8]) -> Option<Release> {
+    release(&serde_json::from_slice(b).ok()?)
 }
 
-/// The highest version in a list of releases.
-fn newest(b: &[u8]) -> Option<String> {
+/// The release with the highest version in a list of them.
+fn newest(b: &[u8]) -> Option<Release> {
     let v: serde_json::Value = serde_json::from_slice(b).ok()?;
-    let mut best: Option<String> = None;
+    let mut best: Option<Release> = None;
     for r in v.as_array()? {
         if r["draft"].as_bool() != Some(true)
-            && let Some(t) = version(r)
-            && best.as_ref().is_none_or(|b| newer(&t, b))
+            && let Some(t) = release(r)
+            && best.as_ref().is_none_or(|b| newer(&t.version, &b.version))
         {
             best = Some(t);
         }
     }
     best
+}
+
+/// A release's version, and its setup where it has one.
+fn release(r: &serde_json::Value) -> Option<Release> {
+    let version = version(r)?;
+    let empty = vec![];
+    let assets = r["assets"].as_array().unwrap_or(&empty);
+    let setup = assets.iter().find(|a| {
+        let n = a["name"].as_str().unwrap_or("").to_lowercase();
+        n.contains("setup") && n.ends_with(".exe")
+    });
+    let Some(a) = setup else {
+        return Some(Release {
+            version,
+            ..Default::default()
+        });
+    };
+    let sha256 = a["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(str::to_lowercase)
+        .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()));
+    Some(Release {
+        version,
+        url: a["browser_download_url"].as_str().unwrap_or("").to_string(),
+        size: a["size"].as_u64().unwrap_or(0),
+        sha256,
+    })
 }
 
 fn version(release: &serde_json::Value) -> Option<String> {
@@ -146,8 +302,26 @@ impl Drop for Net {
     }
 }
 
+/// An answered request; closed in this order.
+struct Answer {
+    r: Net,
+    _c: Net,
+    _s: Net,
+}
+
 /// One HTTPS request; the answer only when it is a success, and at most 1 MB of it.
 fn get(host: &str, path: &str) -> Option<Vec<u8>> {
+    read(&ask(host, path)?, 1 << 20, |_| {})
+}
+
+/// A file of up to 300 MB; `share` hears how much of `size` has come.
+fn download(host: &str, path: &str, size: u64, mut share: impl FnMut(f32)) -> Option<Vec<u8>> {
+    let a = ask(host, path)?;
+    read(&a, 300 << 20, |n| share(n as f32 / size.max(1) as f32))
+}
+
+/// Sends a request, following redirects to other secure addresses, and keeps it when the answer is a success.
+fn ask(host: &str, path: &str) -> Option<Answer> {
     let net = |h: *mut c_void| (!h.is_null()).then_some(Net(h));
     unsafe {
         let s = net(WinHttpOpen(
@@ -187,20 +361,26 @@ fn get(host: &str, path: &str) -> Option<Vec<u8>> {
         {
             return None;
         }
-        let mut out = vec![];
-        let mut buf = [0u8; 8192];
-        loop {
-            let mut got = 0;
-            if WinHttpReadData(r.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut got) == 0
-                || out.len() > 1 << 20
-            {
-                return None;
-            }
-            if got == 0 {
-                return Some(out);
-            }
-            out.extend_from_slice(&buf[..got as usize]);
+        Some(Answer { r, _c: c, _s: s })
+    }
+}
+
+/// The body of an answer, if it is no longer than `limit`; `each` hears how much has come.
+fn read(a: &Answer, limit: usize, mut each: impl FnMut(usize)) -> Option<Vec<u8>> {
+    let mut out = vec![];
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let mut got = 0;
+        let ok =
+            unsafe { WinHttpReadData(a.r.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut got) };
+        if ok == 0 || out.len() > limit {
+            return None;
         }
+        if got == 0 {
+            return Some(out);
+        }
+        out.extend_from_slice(&buf[..got as usize]);
+        each(out.len());
     }
 }
 
@@ -221,14 +401,15 @@ mod tests {
         assert!(!newer("0.1.0", "0.1.0") && !newer("0.1", "0.1.0") && !newer("x", "0.1.0"));
         assert!(newer("0.2.0", "0.2.0-beta.1") && newer("0.3.0", "0.2.0-beta.1"));
         assert!(!newer("0.1.0", "0.2.0-beta.1"));
-        assert_eq!(tag(br#"{"tag_name":"v1.2.3"}"#).as_deref(), Some("1.2.3"));
+        let v = |b: &[u8]| one(b).map(|r| r.version);
+        assert_eq!(v(br#"{"tag_name":"v1.2.3"}"#).as_deref(), Some("1.2.3"));
         for bad in [
             &br#"{"tag_name":"v1.2\nOpen me"}"#[..],
             b"{}",
             b"<html>",
             br#"{"tag_name":"1.2.3.4.5"}"#,
         ] {
-            assert_eq!(tag(bad), None);
+            assert_eq!(v(bad), None);
         }
         assert_eq!(address(project()).as_deref(), Some(project()));
     }
@@ -243,7 +424,8 @@ mod tests {
         let list =
             br#"[{"tag_name":"v0.2.0"},{"tag_name":"v0.9.0","draft":true},{"tag_name":"odd"},
             {"tag_name":"v0.3.0-beta.2","prerelease":true},{"tag_name":"v0.3.0-beta.1"}]"#;
-        assert_eq!(newest(list).as_deref(), Some("0.3.0-beta.2"));
+        let v = newest(list).map(|r| r.version);
+        assert_eq!(v.as_deref(), Some("0.3.0-beta.2"));
         assert_eq!(newest(b"[]"), None);
         assert_eq!(newest(b"{}"), None);
     }
@@ -271,6 +453,47 @@ mod tests {
         }
     }
     #[test]
+    fn setups_and_checksums() {
+        let own = format!(
+            "https://github.com/{}/releases/download/v9.0.0/swiftfind-v9.0.0-setup.exe",
+            project()
+        );
+        let sum = "AB".repeat(32);
+        let json = format!(
+            r#"{{"tag_name":"v9.0.0","assets":[{{"name":"SHA256SUMS.txt"}},
+            {{"name":"swiftfind-v9.0.0-setup.exe","browser_download_url":"{own}","size":5,"digest":"sha256:{sum}"}}]}}"#
+        );
+        let r = one(json.as_bytes()).unwrap();
+        assert_eq!(
+            (r.size, r.sha256.as_deref()),
+            (5, Some("ab".repeat(32).as_str()))
+        );
+        assert!(r.installable(project()) && r.installable(&project().to_uppercase()));
+        // Shown, but never started: another address, another place for the file, or nothing to check it with.
+        assert!(!r.installable("someone/else"));
+        let elsewhere = Release {
+            url: "https://example.com/setup.exe".into(),
+            ..r.clone()
+        };
+        assert!(!elsewhere.installable(project()));
+        let unchecked = Release {
+            sha256: None,
+            ..r.clone()
+        };
+        assert!(!unchecked.installable(project()));
+        let bare = one(br#"{"tag_name":"v9.0.0"}"#).unwrap();
+        assert!(bare.url.is_empty() && !bare.installable(project()));
+        let bad = json.replace(&format!("sha256:{sum}"), "sha256:xyz");
+        assert_eq!(one(bad.as_bytes()).unwrap().sha256, None);
+    }
+    #[test]
+    fn hashes() {
+        assert_eq!(
+            sha256(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+    #[test]
     fn once_a_day() {
         assert!(due(0) && due(now() - DAY) && due(now() + 1000) && !due(now() - 10));
     }
@@ -280,7 +503,7 @@ mod tests {
     fn asks_github() {
         assert!(
             get(HOST, "/repos/rust-lang/rust/releases/latest")
-                .and_then(|b| tag(&b))
+                .and_then(|b| one(&b))
                 .is_some()
         );
         let list = get(HOST, "/repos/rust-lang/rust/releases?per_page=3");
