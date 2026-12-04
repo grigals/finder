@@ -52,7 +52,13 @@ keeps working; that can be changed under Settings > General.
 Terms can be combined. `*.exe path:program wordc` finds the programs with `wordc` in their name that are somewhere under
 a path containing `program`:
 
-<img src="docs/screenshots/search.png" alt="Results for *.exe path:program wordc">
+<img src="docs/screenshots/search.png" alt="Results for a search with a wildcard and a path">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/screenshots/search-dark.png" alt="Results for a search with a wildcard and a path">
+
+</details>
 
 | Search | Finds |
 | --- | --- |
@@ -79,16 +85,36 @@ Files with the same contents, in the folders you choose, of any kind or only the
 by date, folder or name, such as every `photo (1).jpg` beside its `photo.jpg`, then move them to the Recycle Bin all at
 once or one group at a time. One copy always stays, unless you confirm, each time, that you want every copy gone.
 
-<img src="docs/screenshots/duplicates.png" alt="Duplicates found in a folder of photos">
+<img src="docs/screenshots/duplicates.png" alt="Duplicates found in a folder of photos and downloads">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/screenshots/duplicates-dark.png" alt="Duplicates found in a folder of photos and downloads">
+
+</details>
 
 ## Disk Space
 
 What takes up room, starting at your drives: the largest folders and files first, as a list or as blocks. Click a
 folder to look inside. The sizes come from the index, so there is nothing to scan. Online-only files aren't counted.
 
+<img src="docs/screenshots/space.png" alt="Disk Space listing the largest folders of a drive">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/screenshots/space-dark.png" alt="Disk Space listing the largest folders of a drive">
+
+</details>
+
 ## Make it yours
 
 <img src="docs/screenshots/options.png" alt="The Appearance settings">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/screenshots/options-dark.png" alt="The Appearance settings">
+
+</details>
 
 Settings apply at once. They live in `%APPDATA%\Swiftfind\settings.json`, a text file you can edit; changes count
 within a few seconds while Swiftfind runs. The index is kept in `%LOCALAPPDATA%\Swiftfind`.
@@ -167,7 +193,7 @@ That makes `swiftfind.exe` and `sfind.exe` in `app/target/release`. Before pushi
 `cargo clippy --all-targets -- -D warnings`.
 
 <details>
-<summary>Trying a change and making a release</summary>
+<summary>Trying a change, pictures and releases</summary>
 
 `scripts\try.ps1` builds a branch on this PC and starts it in place of the running Swiftfind, so a change can be tried
 before CI runs. Give it a branch name to build that branch from GitHub in a folder of its own beside this one, and
@@ -176,6 +202,9 @@ before CI runs. Give it a branch name to build that branch from GitHub in a fold
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\try.ps1 some-branch
 ```
+
+`python scripts/pictures.py` redraws the pictures on this page from a build in `app/target/debug`, in light and dark.
+It uses the program's `--screenshot` mode, which lists only Windows' own folders and invented files.
 
 GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, set the version in
 `app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. The release workflow
