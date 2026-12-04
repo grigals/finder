@@ -154,7 +154,6 @@ pub(super) struct Page {
     pub copied: Option<&'static str>,
     /// Asked to start again as administrator.
     pub elevate: bool,
-    pub icon: Option<egui::TextureHandle>,
     /// Another page to show.
     pub next: Option<Tab>,
     /// The address for updates while it is written.
@@ -179,7 +178,6 @@ impl Page {
             help: String::new(),
             copied: None,
             elevate: false,
-            icon: None,
             next: None,
             from: None,
             auto: shell::starts_with_windows(),

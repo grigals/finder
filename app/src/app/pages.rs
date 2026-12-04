@@ -6,8 +6,8 @@ use crate::search::SortKey;
 use crate::settings::Settings;
 use crate::theme::{self, Look, bold, pal};
 use crate::ui::{KEYS, SYNTAX, symbol};
-use crate::{glass, mcp, shell, update};
-use eframe::egui::{self, Align, Layout, TextureOptions, vec2};
+use crate::{mcp, shell, update};
+use eframe::egui::{self, Align, Layout, vec2};
 use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -473,13 +473,8 @@ impl App {
         card(ui, |ui| {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let ctx = ui.ctx().clone();
-                let icon = page.icon.get_or_insert_with(|| {
-                    const N: usize = 128;
-                    let i = egui::ColorImage::from_rgba_unmultiplied([N, N], &glass::draw(N));
-                    ctx.load_texture("about", i, TextureOptions::LINEAR)
-                });
-                ui.add(egui::Image::new(&*icon).fit_to_exact_size(vec2(56.0, 56.0)));
+                let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::hover());
+                theme::logo(ui, r);
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
