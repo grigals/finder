@@ -33,9 +33,9 @@ and not affiliated with voidtools.
 | `Ctrl+Enter` | show in folder |
 | `Alt+Enter` | all results in the main window |
 
-Right-click a result for more. The hotkey, the number of results and the glass are under **Options > Glance**
-(`Ctrl+P` in the main window). Closing the main window leaves Swiftfind in the notification area, so that the hotkey
-keeps working; that can be changed under **Options > General**.
+Right-click a result for more. The hotkey, the number of results and the glass are under **Settings > Glance**
+(`Ctrl+,` in the main window). Closing the main window leaves Swiftfind in the notification area, so that the hotkey
+keeps working; that can be changed under **Settings > General**.
 
 ## Searching
 
@@ -74,7 +74,7 @@ Files with the same contents, in the folders you choose. One copy always stays.
 What takes up space, starting at your drives: the largest folders and files first, as a list or as blocks. Click a
 folder to look inside. The sizes come from the index, so there is nothing to scan. Online-only files aren't counted.
 
-## Options
+## Settings
 
 ![The Appearance page in dark](docs/screenshots/options.png)
 
@@ -129,7 +129,7 @@ claude mcp add --scope user swiftfind -- "C:\path\to\swiftfind.exe" --mcp
   seconds while Swiftfind runs.
 - The index is in `%LOCALAPPDATA%\Swiftfind`.
 - Once a day Swiftfind asks github.com whether there is a newer release, and tells you if so. It downloads nothing.
-  You can turn this off under **Options > Updates**, and also choose to hear about test versions.
+  You can turn this off under **Settings > Updates**, and also choose to hear about test versions.
 - If Swiftfind crashes, it tries to write a small report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC;
   at most 10 are kept, for up to 30 days and 512 KB in total. A report can contain file names, so check it before
   sharing.
@@ -157,6 +157,6 @@ GitHub Actions checks, builds and tests every push, and builds the installer. To
 `app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. Releases are not
 code-signed, so Windows may show a warning.
 
-## License
+## Licence
 
-[MIT](LICENSE). Bundled libraries and fonts keep their own licenses.
+[MIT](LICENSE). Bundled libraries and fonts keep their own licences.

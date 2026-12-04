@@ -1,4 +1,4 @@
-//! The options: a page of its own, where every change counts at once.
+//! Settings: a page of its own, where every change counts at once.
 use super::{App, Dialog, Tab, pages};
 use crate::engine::Msg;
 use crate::keys::{self, Hotkey, OFF, SUGGESTED};
@@ -102,7 +102,7 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
     ),
     (
         Tab::Help,
-        "Help",
+        "Shortcuts",
         symbol::HELP,
         "Keyboard shortcuts and search syntax",
         &["Keyboard shortcuts", "Search syntax"],
@@ -128,7 +128,7 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 9] = [
             "Index",
             "Details for a report",
             "Crash reports",
-            "License",
+            "Licence",
         ],
     ),
 ];
@@ -735,9 +735,9 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
     card(ui, |ui| {
         row(ui, "Theme", "", |ui| {
             let all = [
+                (Theme::System, "Same as Windows"),
                 (Theme::Light, "Light"),
                 (Theme::Dark, "Dark"),
-                (Theme::System, "Same as Windows"),
             ];
             theme::segmented(ui, &mut s.theme, &all);
         });

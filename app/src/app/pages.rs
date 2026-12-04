@@ -1,4 +1,4 @@
-//! The options' pages that are more than a few switches: searching, the index, AI tools, help and about.
+//! The settings pages that are more than a few switches: searching, the index, AI tools, shortcuts and about.
 use super::options::{Page, card, heading, line, places, row, toggle};
 use super::{App, FILTERS, Looking, Tab, title};
 use crate::engine::Msg;
@@ -288,7 +288,7 @@ impl App {
         ui.push_id("out", |ui| {
             places(ui, &mut s.excluded, &mut page.exclude, "No other folders")
         });
-        ui.weak("Changes here count when you leave the options.");
+        ui.weak("Changes here count when you leave Settings.");
         heading(ui, "Index");
         card(ui, |ui| {
             facts(ui, &self.index_facts());
@@ -539,7 +539,7 @@ impl App {
                 });
             }
             line(ui);
-            row(ui, "License", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
+            row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
         });
     }
 

@@ -100,10 +100,10 @@ impl App {
                 self.toggle_full(&ctx);
             }
             ui.separator();
-            if item(ui, true, "Options", "Ctrl+P") {
+            if item(ui, true, "Settings", "Ctrl+,") {
                 self.open_options(Tab::General);
             }
-            if item(ui, true, "Help", "F1") {
+            if item(ui, true, "Shortcuts", "F1") {
                 self.open_options(Tab::Help);
             }
             ui.separator();
