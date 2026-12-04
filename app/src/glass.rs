@@ -9,6 +9,8 @@ pub fn draw(n: usize) -> Vec<u8> {
     // Drawn on a 96 by 96 grid.
     let per = if n >= 128 { 4 } else { 8 };
     let one = 1.0 / (per * per) as f32;
+    // At 16 px the usual corners are under a pixel of see-through and look square, so small icons round more.
+    let round = if n <= 20 { 32.0 } else { 22.0 };
     let detail = match n {
         0..=16 => 0,
         17..=32 => 1,
@@ -22,7 +24,7 @@ pub fn draw(n: usize) -> Vec<u8> {
                     (k as f32 + (i as f32 + 0.5) / per as f32) * 96.0 / n as f32
                 };
                 let p = (at(x, s % per), at(y, s / per));
-                if in_tile(p) {
+                if in_tile(p, round) {
                     tile += one;
                     if in_shape(p, detail) {
                         white += one;
@@ -42,11 +44,10 @@ pub fn draw(n: usize) -> Vec<u8> {
     rgba
 }
 
-/// A square with rounded corners.
-fn in_tile(p: (f32, f32)) -> bool {
-    const R: f32 = 22.0;
-    let d = |v: f32| ((v - 48.0).abs() - (48.0 - R)).max(0.0);
-    d(p.0).hypot(d(p.1)) < R
+/// A square with rounded corners of radius `r` on the 96 grid.
+fn in_tile(p: (f32, f32), r: f32) -> bool {
+    let d = |v: f32| ((v - 48.0).abs() - (48.0 - r)).max(0.0);
+    d(p.0).hypot(d(p.1)) < r
 }
 
 fn in_shape(p: (f32, f32), detail: u8) -> bool {

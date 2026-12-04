@@ -79,12 +79,17 @@ enum Do {
     Properties,
 }
 
-const MENU: [(Do, &str, &str); 5] = [
-    (Do::Open, "Open", "Enter"),
-    (Do::Locate, "Open file location", "Ctrl+Enter"),
-    (Do::Copy, "Copy", ""),
-    (Do::CopyPath, "Copy full name", ""),
-    (Do::Properties, "Properties", ""),
+const MENU: [(Do, &str, &str, &str); 5] = [
+    (Do::Open, look::symbol::OPEN_FILE, "Open", "Enter"),
+    (
+        Do::Locate,
+        look::symbol::FOLDER_OPEN,
+        "Open file location",
+        "Ctrl+Enter",
+    ),
+    (Do::Copy, look::symbol::COPIES, "Copy", ""),
+    (Do::CopyPath, look::symbol::LINK, "Copy full name", ""),
+    (Do::Properties, look::symbol::PROPERTIES, "Properties", ""),
 ];
 
 impl Do {
@@ -396,13 +401,10 @@ impl Popup {
                 act = Some((k, if folder { Do::Locate } else { Do::Open }));
             }
             resp.context_menu(|ui| {
-                for (what, text, keys) in MENU.into_iter().filter(|m| m.0.fits(h)) {
-                    if ui
-                        .add(egui::Button::new(text).shortcut_text(keys))
-                        .clicked()
-                    {
+                look::compact_menu(ui);
+                for (what, icon, text, keys) in MENU.into_iter().filter(|m| m.0.fits(h)) {
+                    if look::menu_item(ui, icon, text, keys) {
                         act = Some((k, what));
-                        ui.close();
                     }
                 }
             });

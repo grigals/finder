@@ -4,6 +4,52 @@ use crate::index::{Index, fold_char};
 use crate::shell;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, pos2, vec2};
 
+/// Makes a right-click menu as compact as Windows' own.
+pub fn compact_menu(ui: &mut egui::Ui) {
+    let s = ui.spacing_mut();
+    s.item_spacing.y = 0.0;
+    s.interact_size.y = 26.0;
+    s.button_padding = vec2(8.0, 3.0);
+    ui.set_min_width(220.0);
+}
+
+/// A menu entry with its symbol in a column of its own, or an empty column where `icon` is empty. True when clicked;
+/// the menu then closes.
+pub fn menu_item(ui: &mut egui::Ui, icon: &str, text: &str, key: &str) -> bool {
+    let tint = if icon.is_empty() {
+        Color32::TRANSPARENT
+    } else {
+        crate::theme::pal(ui).dim
+    };
+    let glyph = egui::RichText::new(if icon.is_empty() { symbol::OPEN } else { icon })
+        .font(icon_font(14.0))
+        .color(tint);
+    let clicked = ui
+        .add(egui::Button::new((glyph, text)).shortcut_text(key))
+        .clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+/// A row of symbol buttons at the top of a right-click menu, as in Windows' own. The index of the one clicked.
+pub fn menu_strip(ui: &mut egui::Ui, items: &[(&str, &str)]) -> Option<usize> {
+    let mut hit = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (k, (icon, tip)) in items.iter().enumerate() {
+            if icon_button(ui, icon, tip, false).clicked() {
+                hit = Some(k);
+            }
+        }
+    });
+    if hit.is_some() {
+        ui.close();
+    }
+    hit
+}
+
 pub fn new_window() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).arg("--new").spawn();

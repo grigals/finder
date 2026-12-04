@@ -2,8 +2,8 @@
 use crate::ui::{icon_font, symbol};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Layout, Margin,
-    Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, ViewportCommand,
-    pos2, vec2,
+    Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    ViewportCommand, pos2, vec2,
 };
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -326,8 +326,27 @@ pub fn image(ui: &Ui, id: egui::TextureId, r: Rect) {
     ui.painter().image(id, r, all, Color32::WHITE);
 }
 
+/// The program's icon, drawn for the exact number of pixels it covers, so it stays sharp at every size and scale.
+pub fn logo(ui: &Ui, r: Rect) {
+    let ppp = ui.ctx().pixels_per_point();
+    let px = (r.width() * ppp).round().max(1.0) as usize;
+    let id = egui::Id::unique(("logo", px));
+    let ctx = ui.ctx();
+    let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id));
+    let texture = texture.unwrap_or_else(|| {
+        let i = egui::ColorImage::from_rgba_unmultiplied([px, px], &crate::glass::draw(px));
+        let t = ctx.load_texture(format!("logo {px}"), i, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+        t
+    });
+    // On whole pixels, so no pixel of it is smeared across two.
+    let min = (r.min.to_vec2() * ppp).round() / ppp;
+    let r = Rect::from_min_size(min.to_pos2(), Vec2::splat(px as f32 / ppp));
+    image(ui, texture.id(), r);
+}
+
 /// The program's own title bar. True when the window is to be closed.
-pub fn title_bar(ui: &mut Ui, bar: Rect, logo: egui::TextureId) -> bool {
+pub fn title_bar(ui: &mut Ui, bar: Rect) -> bool {
     let ctx = ui.ctx().clone();
     let large = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let drag = ui.interact(bar, ui.scope_id().with("title"), Sense::click_and_drag());
@@ -339,7 +358,7 @@ pub fn title_bar(ui: &mut Ui, bar: Rect, logo: egui::TextureId) -> bool {
     }
     let y = bar.center().y;
     let mark = Rect::from_center_size(pos2(bar.left() + 28.0, y), vec2(24.0, 24.0));
-    image(ui, logo, mark);
+    logo(ui, mark);
     ui.painter().text(
         pos2(bar.left() + 48.0, y),
         Align2::LEFT_CENTER,
