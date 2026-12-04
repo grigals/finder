@@ -442,7 +442,7 @@ impl App {
                 if !beside {
                     leave |= back(ui);
                 }
-                ui.label(egui::RichText::new("Space").font(bold(22.0)));
+                ui.label(egui::RichText::new("Disk Space").font(bold(22.0)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     theme::segmented(ui, map, &[(false, "List"), (true, "Map")]);
                     page.again |= icon_button(ui, symbol::SYNC, "Refresh (F5)", false).clicked();

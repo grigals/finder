@@ -929,7 +929,7 @@ impl App {
                     if theme::nav(ui, ui::symbol::COPIES, "Duplicates", None, copies).clicked() {
                         self.dialog = Some(Dialog::Duplicates);
                     }
-                    if theme::nav(ui, ui::symbol::SPACE, "Space", None, space).clicked() {
+                    if theme::nav(ui, ui::symbol::SPACE, "Disk Space", None, space).clicked() {
                         self.dialog = Some(Dialog::Space);
                     }
                     if theme::nav(ui, ui::symbol::SETTINGS, "Settings", None, false).clicked() {

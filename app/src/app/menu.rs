@@ -62,7 +62,7 @@ impl App {
             if item(ui, true, "Find duplicates", "Ctrl+Shift+D") {
                 self.dialog = Some(Dialog::Duplicates);
             }
-            if item(ui, true, "What takes up space", "Ctrl+Shift+S") {
+            if item(ui, true, "Disk space", "Ctrl+Shift+S") {
                 self.dialog = Some(Dialog::Space);
             }
             if item(ui, any, "Export results...", "Ctrl+S") {
