@@ -7,6 +7,7 @@ personal file is ever shown. Needs Pillow and a build in app/target/debug (scrip
 
     python scripts/pictures.py
 """
+import os
 import pathlib
 import shutil
 import subprocess
@@ -15,7 +16,8 @@ import tempfile
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-EXE = ROOT / "app" / "target" / "debug" / "swiftfind.exe"
+# SWIFTFIND_EXE names another build, e.g. when a second folder shares this one's build folder.
+EXE = pathlib.Path(os.environ.get("SWIFTFIND_EXE") or ROOT / "app" / "target" / "debug" / "swiftfind.exe")
 DOCS = ROOT / "docs" / "screenshots"
 SIZE = (1440, 900)
 TMP = pathlib.Path(tempfile.mkdtemp())
@@ -25,8 +27,13 @@ ACCENT = (59, 111, 245)
 
 
 def invented_duplicates():
-    """A folder of made-up photos and documents with copies named the way Windows and browsers name them."""
-    root = TMP / "Photos"
+    """A folder of made-up photos and documents with copies named the way Windows and browsers name them.
+
+    It is made in the shared Public folder: a path in the user's own folder would show their name, and one in AppData
+    marks every copy as "May be needed here"."""
+    root = pathlib.Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Photos"
+    if root.exists():
+        raise SystemExit(f"{root} is there already; move it away first")
     files = {
         "Holiday 2024/beach.jpg": b"beach" * 40_000,
         "Holiday 2024/beach (1).jpg": b"beach" * 40_000,
@@ -102,6 +109,7 @@ def main():
             framed(shot(name, *args, dark=dark), dark).convert("RGB").save(out, optimize=True)
             print("wrote", out.relative_to(ROOT))
     shutil.rmtree(TMP, ignore_errors=True)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 if __name__ == "__main__":
