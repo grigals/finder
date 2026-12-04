@@ -161,7 +161,7 @@ pub struct App {
     /// Windows took the mouse button's release while files were dragged out.
     dragged: bool,
     quick_told: bool,
-    news: Option<String>,
+    news: Option<update::Release>,
     looking: Looking,
     hint_closed: bool,
     full_screen: bool,

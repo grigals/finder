@@ -1,5 +1,6 @@
 //! The installer: holds the program's files and puts them in the person's own programs folder. No administrator
-//! rights are needed. `/S` asks nothing; `/D=folder` only unpacks there and changes nothing else.
+//! rights are needed. `/S` asks nothing, and with `/START` starts the program afterwards; `/D=folder` only unpacks
+//! there and changes nothing else.
 //!
 //! Built after the program itself, with SWIFTFIND_FILES naming the folder that holds the files.
 #![windows_subsystem = "windows"]
@@ -164,6 +165,10 @@ fn main() {
     if silent {
         if let Err(m) = install(&dir, &[]) {
             fail(&m);
+        }
+        // An update started from the program: it was closed for this, so it opens again.
+        if args.iter().any(|a| a.eq_ignore_ascii_case("/START")) {
+            let _ = Command::new(dir.join("swiftfind.exe")).spawn();
         }
         return;
     }

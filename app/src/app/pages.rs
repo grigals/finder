@@ -338,17 +338,39 @@ impl App {
     pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
         let p = pal(ui);
         let here = format!("Swiftfind {VERSION}");
+        let stage = update::stage();
         let (icon, tint, said, more) = match (&self.news, self.looking) {
+            (Some(r), _) if matches!(stage, update::Stage::Getting(_)) => (
+                symbol::DOWNLOAD,
+                p.accent_text(),
+                format!("Downloading version {}", r.version),
+                "It is checked against GitHub's checksum, then installed".into(),
+            ),
+            (Some(r), _) if stage == update::Stage::Installing => (
+                symbol::SYNC,
+                p.accent_text(),
+                format!("Installing version {}", r.version),
+                "Swiftfind closes and opens again by itself".into(),
+            ),
+            (Some(_), _) if matches!(stage, update::Stage::Failed(_)) => (
+                symbol::WARN,
+                p.warn,
+                "The update didn't work".into(),
+                match &stage {
+                    update::Stage::Failed(e) => e.clone(),
+                    _ => String::new(),
+                },
+            ),
             (_, Looking::Now) => (
                 symbol::SYNC,
                 p.dim,
                 "Looking for a new version".into(),
                 here,
             ),
-            (Some(v), _) => (
+            (Some(r), _) => (
                 symbol::DOWNLOAD,
                 p.accent_text(),
-                format!("Version {v} is available"),
+                format!("Version {} is available", r.version),
                 format!("You have {VERSION}"),
             ),
             (None, Looking::Latest) => (
@@ -393,9 +415,34 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.looking == Looking::Now {
                         ui.spinner();
-                    } else if let Some(v) = &self.news {
-                        if theme::button(ui, symbol::OPEN, "Open", Look::Primary, true) {
-                            update::open_page(&s.update_from, v);
+                    } else if let Some(r) = &self.news {
+                        match stage {
+                            update::Stage::Getting(share) => {
+                                let bar = egui::ProgressBar::new(share)
+                                    .desired_width(130.0)
+                                    .show_percentage();
+                                ui.add(bar);
+                            }
+                            update::Stage::Installing => {
+                                ui.spinner();
+                            }
+                            _ if r.installable(&s.update_from) => {
+                                let ctx = ui.ctx().clone();
+                                if theme::button(
+                                    ui,
+                                    symbol::DOWNLOAD,
+                                    "Update",
+                                    Look::Primary,
+                                    true,
+                                ) {
+                                    update::install(r.clone(), move || ctx.request_repaint());
+                                }
+                            }
+                            _ => {
+                                if theme::button(ui, symbol::OPEN, "Open", Look::Primary, true) {
+                                    update::open_page(&s.update_from, &r.version);
+                                }
+                            }
                         }
                     } else if theme::button(ui, symbol::SYNC, "Check now", Look::Primary, true) {
                         self.looking = Looking::Now;
@@ -466,7 +513,11 @@ impl App {
             self.news = None;
             self.looking = Looking::No;
         }
-        ui.weak("Swiftfind only tells you. It downloads and installs nothing by itself.");
+        ui.weak(if s.update_from == update::project() {
+            "Updates install only when you choose, from Swiftfind's own releases, after the download is checked against GitHub's checksum."
+        } else {
+            "Releases from another address are only shown, never installed."
+        });
     }
 
     pub(super) fn about(&mut self, ui: &mut egui::Ui, page: &mut Page) {
