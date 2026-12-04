@@ -129,7 +129,6 @@ struct Wizard {
     stage: Arc<Mutex<Stage>>,
     choices: Arc<Mutex<Choices>>,
     work: Work,
-    logo: egui::TextureHandle,
     see_through: bool,
     pose: Option<Pose>,
     frames: u32,
@@ -158,15 +157,12 @@ impl Wizard {
         if let Ok(RawWindowHandle::Win32(w)) = cc.window_handle().map(|h| h.as_raw()) {
             titlebar::attach(w.hwnd.get());
         }
-        const N: usize = 128;
-        let i = egui::ColorImage::from_rgba_unmultiplied([N, N], &glass::draw(N));
         Wizard {
             task,
             version,
             stage,
             choices,
             work,
-            logo: ctx.load_texture("logo", i, egui::TextureOptions::LINEAR),
             see_through: pose.is_none()
                 && titlebar::glass(windows_sys::Win32::Graphics::Dwm::DWMSBT_TRANSIENTWINDOW),
             pose,
@@ -179,7 +175,7 @@ impl Wizard {
         let p = pal(ui);
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(60.0, 60.0), Sense::hover());
-            theme::image(ui, self.logo.id(), r);
+            theme::logo(ui, r);
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;

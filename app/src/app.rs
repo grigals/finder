@@ -6,7 +6,7 @@ use crate::preview::{Item, Preview};
 use crate::query::Opts;
 use crate::search::{Order, SortKey};
 use crate::settings::{self, Glass, Settings, Theme};
-use crate::{Args, com, glass, shell, theme, titlebar, tray, ui, update};
+use crate::{Args, com, shell, theme, titlebar, tray, ui, update};
 use eframe::egui::{self, Key, Modifiers};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -147,7 +147,6 @@ pub struct App {
     open_view: bool,
     notice: Option<(String, Instant)>,
     icons: Icons,
-    logo: egui::TextureHandle,
     preview: Option<Preview>,
     popup: Option<Arc<Popup>>,
     /// Glance, drawn in this window for a picture of it.
@@ -306,11 +305,6 @@ impl App {
             duplicates,
             space: Default::default(),
             notice: None,
-            logo: {
-                const N: usize = 72;
-                let i = egui::ColorImage::from_rgba_unmultiplied([N, N], &glass::draw(N));
-                ctx.load_texture("logo", i, egui::TextureOptions::LINEAR)
-            },
             preview: None,
             popup,
             posing,
@@ -893,7 +887,7 @@ impl App {
             .exact_size(theme::TITLE)
             .show_separator_line(false)
             .show(ui, |ui| {
-                close = theme::title_bar(ui, ui.max_rect(), self.logo.id());
+                close = theme::title_bar(ui, ui.max_rect());
             });
         theme::resize_edges(ui, all);
         if close {

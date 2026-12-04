@@ -42,6 +42,33 @@ pub fn attach(hwnd: isize) {
         OLD.store(GetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC), SeqCst);
         SetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC, proc as *const () as isize);
     }
+    icons(hwnd);
+}
+
+/// Gives the window the program file's own icons, each drawn for its size. The window library's one picture, scaled
+/// down by Windows, looks blurred in the taskbar and Alt+Tab.
+fn icons(hwnd: isize) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let sizes = [
+        (ICON_BIG, SM_CXICON, SM_CYICON),
+        (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
+    ];
+    for (which, x, y) in sizes {
+        unsafe {
+            // Shared by Windows, so it is never freed.
+            let icon = LoadImageW(
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::without_provenance(1),
+                IMAGE_ICON,
+                GetSystemMetrics(x),
+                GetSystemMetrics(y),
+                LR_SHARED,
+            );
+            if !icon.is_null() {
+                SendMessageW(hwnd as HWND, WM_SETICON, which as WPARAM, icon as LPARAM);
+            }
+        }
+    }
 }
 
 /// `fixed`: chosen in the program rather than following Windows.
