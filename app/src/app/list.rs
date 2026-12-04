@@ -72,7 +72,7 @@ impl App {
             if icon_button(ui, symbol::PREVIEW, "Preview (Alt+P)", self.s.preview).clicked() {
                 self.s.preview = !self.s.preview;
             }
-            if !beside && icon_button(ui, symbol::SETTINGS, "Options (Ctrl+P)", false).clicked() {
+            if !beside && icon_button(ui, symbol::SETTINGS, "Settings (Ctrl+,)", false).clicked() {
                 self.open_options(Tab::General);
             }
             self.menu(ui);

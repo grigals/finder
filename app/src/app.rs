@@ -287,7 +287,7 @@ impl App {
                     p.find = "size".into();
                     Some(Dialog::Options(p))
                 }
-                Some("options") => page(Tab::General),
+                Some("settings" | "options") => page(Tab::General),
                 Some("appearance") => page(Tab::Appearance),
                 Some("glance") => page(Tab::Glance),
                 Some("search") => page(Tab::Search),
@@ -735,7 +735,8 @@ impl App {
         } else if hit(CTRL, Key::S) {
             self.export();
         }
-        if hit(CTRL, Key::P) {
+        // Ctrl+, opens Settings in all the grigals apps; Ctrl+P stays for those used to it.
+        if hit(CTRL, Key::Comma) || hit(CTRL, Key::P) {
             self.open_options(Tab::General);
         }
         if hit(CTRL, Key::W) {
@@ -937,7 +938,7 @@ impl App {
                     if theme::nav(ui, ui::symbol::SPACE, "Space", None, space).clicked() {
                         self.dialog = Some(Dialog::Space);
                     }
-                    if theme::nav(ui, ui::symbol::SETTINGS, "Options", None, false).clicked() {
+                    if theme::nav(ui, ui::symbol::SETTINGS, "Settings", None, false).clicked() {
                         self.open_options(Tab::General);
                     }
                 });
@@ -1231,7 +1232,8 @@ impl eframe::App for App {
         }
         if tray::QUICK_TAKEN.load(SeqCst) && !std::mem::replace(&mut self.quick_told, true) {
             self.notice = Some((
-                "Another program already uses the keys for Glance; choose others in Options".into(),
+                "Another program already uses the keys for Glance; choose others in Settings"
+                    .into(),
                 Instant::now(),
             ));
         }
