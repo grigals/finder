@@ -18,6 +18,15 @@ name = "setup"
 path = "src/bin/setup.rs"
 required-features = ["setup"]
 
+# The same lints as PasteHistory, except a safety comment on every unsafe block, which comes later.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
 [dependencies]
 bytemuck = "1.25.2"
 chrono = "0.4.45"

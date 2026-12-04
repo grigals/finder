@@ -17,9 +17,12 @@ fn main() {
         eprintln!("swiftfind.exe must be in the same folder as this program");
         exit(2);
     };
-    let mut errors = child.stderr.take().unwrap();
+    // Both were asked for as pipes above, so both are there.
+    let (Some(mut errors), Some(mut out)) = (child.stderr.take(), child.stdout.take()) else {
+        exit(2);
+    };
     let t = std::thread::spawn(move || std::io::copy(&mut errors, &mut std::io::stderr()));
-    if std::io::copy(&mut child.stdout.take().unwrap(), &mut std::io::stdout()).is_err() {
+    if std::io::copy(&mut out, &mut std::io::stdout()).is_err() {
         let _ = child.kill();
     }
     let _ = t.join();

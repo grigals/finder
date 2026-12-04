@@ -1,6 +1,6 @@
 //! The search language: text, wildcards, operators, modifiers and functions.
 use crate::index::{fold, fold_into};
-use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Datelike, Days, Local, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use memchr::memmem::Finder;
 use regex::bytes::{Regex, RegexBuilder};
 
@@ -191,7 +191,7 @@ fn join(mut v: Vec<Node>) -> Node {
     v.retain(|n| !matches!(n, Node::All));
     match v.len() {
         0 => Node::All,
-        1 => v.pop().unwrap(),
+        1 => v.pop().unwrap_or(Node::All),
         _ => Node::And(v),
     }
 }
@@ -288,7 +288,7 @@ impl<'a> Parser<'a> {
             v.push(self.unary());
         }
         if v.len() == 1 {
-            v.pop().unwrap()
+            v.pop().unwrap_or(Node::All)
         } else {
             Node::Or(v)
         }
@@ -711,8 +711,8 @@ fn unix(d: NaiveDateTime) -> u64 {
 }
 fn days(a: NaiveDate, b: NaiveDate) -> (u64, u64) {
     (
-        unix(a.and_hms_opt(0, 0, 0).unwrap()),
-        unix(b.and_hms_opt(0, 0, 0).unwrap()).saturating_sub(1),
+        unix(a.and_time(NaiveTime::MIN)),
+        unix(b.and_time(NaiveTime::MIN)).saturating_sub(1),
     )
 }
 

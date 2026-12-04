@@ -232,7 +232,7 @@ fn wordy(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b >= 0x80
 }
 
-fn sub(hay: &[u8], find: &memchr::memmem::Finder, place: Place, word: bool) -> bool {
+fn sub(hay: &[u8], find: &memchr::memmem::Finder<'_>, place: Place, word: bool) -> bool {
     let pat = find.needle();
     match place {
         Place::Whole => hay == pat,
