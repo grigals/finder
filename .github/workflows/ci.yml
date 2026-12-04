@@ -129,7 +129,7 @@ jobs:
           Start-Process cmd.exe -ArgumentList "/d /c `"$quiet`"" -Wait -WindowStyle Hidden
           # The program deletes itself a few seconds after it ends.
           for ($i = 0; $i -lt 30 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
-          Assert-That (-not (Test-Path $dir)) "the folder is still there: $((Get-ChildItem $dir -Name) -join ', ')"
+          if (Test-Path $dir) { throw "Install test: the folder is still there: $((Get-ChildItem $dir -Name) -join ', ')" }
           Assert-That (-not (Test-Path $link)) "the Start menu shortcut is still there"
           Assert-That (-not (Test-Path $entry)) "the installed apps entry is still there"
           Assert-That (-not (Test-OnPath)) "the folder is still on the path"
