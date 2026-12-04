@@ -25,6 +25,7 @@ mod recycle;
 mod same;
 mod search;
 mod settings;
+mod setup;
 mod shell;
 mod space;
 mod theme;
@@ -58,6 +59,9 @@ pub struct Args {
     /// What is typed by itself once a window is in front, for recordings.
     pub typed: Option<String>,
     pub dark: bool,
+    /// Invented settings and a few Windows folders, like a picture but without taking one: for the CPU and memory
+    /// probe in CI.
+    pub demo: bool,
     pub roots: Vec<String>,
 }
 
@@ -75,6 +79,8 @@ fn args() -> Args {
             "--dialog" => a.dialog = it.next(),
             "--type" => a.typed = it.next(),
             "--dark" => a.dark = true,
+            "--theme" => a.dark = it.next().is_some_and(|t| t.eq_ignore_ascii_case("dark")),
+            "--demo" => a.demo = true,
             "--mcp" => a.mcp = true,
             "--background" => a.background = true,
             "--pipe" => a.pipe = it.next(),
@@ -115,6 +121,14 @@ fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--cli") {
         std::process::exit(cli::main(std::env::args().skip(2)));
     }
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let name = std::env::current_exe()
+        .ok()
+        .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    if let Some(w) = setup::wish(&name, &all) {
+        std::process::exit(setup::run(w));
+    }
     match std::env::args().nth(1).as_deref() {
         Some("--register") => {
             let has = |x: &str| std::env::args().any(|a| a == x);
@@ -126,7 +140,7 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         Some("--uninstall") => {
-            install::uninstall(std::env::args().nth(2).as_deref() == Some("--silent"));
+            install::uninstall(all.iter().any(|a| a == "--silent" || a == "/S"));
             return Ok(());
         }
         _ => {}
@@ -140,7 +154,12 @@ fn main() -> eframe::Result {
         mcp::main(&args);
         return Ok(());
     }
-    let shot = args.screenshot.is_some();
+    let picture = args.screenshot.is_some();
+    // A picture or the demo uses made-up settings, saves nothing and stays apart from a running copy.
+    let shot = picture || args.demo;
+    if args.demo {
+        theme::STEADY_CARET.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some((task, stage)) = args.dialog.as_deref().and_then(pose)
         && let Some(file) = args.screenshot.clone()
     {
@@ -218,14 +237,14 @@ fn main() -> eframe::Result {
         // The quick search needs a see-through window, which takes this for the first one too.
         vp = vp.with_transparent(true);
     }
-    if shot {
+    if picture {
         vp = vp
             .with_active(false)
             .with_window_level(egui::WindowLevel::AlwaysOnBottom);
     }
     let native = eframe::NativeOptions {
         viewport: vp,
-        centered: !shot,
+        centered: !picture,
         ..Default::default()
     };
     eframe::run_native(

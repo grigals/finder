@@ -166,7 +166,7 @@ claude mcp add --scope user swiftfind -- "C:\path\to\swiftfind.exe" --mcp
 
 ## Install
 
-Run `swiftfind-vx.y.z-setup.exe` from the [newest release](https://github.com/grigals/swiftfind/releases). It installs
+Run `Swiftfind-Setup-x.y.z.exe` from the [newest release](https://github.com/grigals/swiftfind/releases). It installs
 for the current user and needs no administrator rights; remove it again in Windows Settings > Apps. The installer is
 not code-signed, so Windows SmartScreen may warn about it.
 
@@ -189,8 +189,10 @@ cd app
 cargo build --release --locked
 ```
 
-That makes `swiftfind.exe` and `sfind.exe` in `app/target/release`. Before pushing, run `cargo test` and
-`cargo clippy --all-targets -- -D warnings`.
+That makes `swiftfind.exe` in `app/target/release`. It is also the installer: under a name with "setup" in it, or
+started with `--install`, it installs itself together with `sfind.exe`, which it carries inside. Before pushing, run
+`python ..\app-standards\scripts\appkit.py check` (formatting, lints and tests, the same as CI). CI, releases and
+the rules for contributors come from [app-standards](https://github.com/grigals/app-standards).
 
 <details>
 <summary>Trying a change, pictures and releases</summary>
@@ -206,8 +208,9 @@ powershell -ExecutionPolicy Bypass -File scripts\try.ps1 some-branch
 `python scripts/pictures.py` redraws the pictures on this page from a build in `app/target/debug`, in light and dark.
 It uses the program's `--screenshot` mode, which lists only Windows' own folders and invented files.
 
-GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, set the version in
-`app/Cargo.toml`, commit the updated `Cargo.lock`, and push a matching tag such as `v0.1.0`. The release workflow
+GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, run
+`python ..\app-standards\scripts\appkit.py release x.y.z` on a commit of main whose CI passed, then push main and the
+tag. The release workflow
 publishes the installer that CI on main built, with `SHA256SUMS.txt`.
 
 </details>

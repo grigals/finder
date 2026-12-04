@@ -1,148 +1,19 @@
+# Managed by grigals/app-standards (appkit.py sync). Change it there.
 name: CI
-
 on:
-  # Other branches are checked once, in their pull request.
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
   workflow_dispatch:
-
-# A new push to a pull request stops the run of the push before it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  # Formatting, lints and tests. Runs side by side with build.
-  check:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: app
-    env:
-      # The dev profile is tuned for fast local runs; here the tests take a second, so compile them quickly instead.
-      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Installs the version and parts named in rust-toolchain.toml.
-      - name: Install Rust
-        run: rustup toolchain install --no-self-update
-
-      # The compiled libraries are kept between runs, one cache per job. Only main saves them; other branches and tags read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Formatting
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test --locked
-
-  # The release build, the zip contents and the installer.
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Installs the version and parts named in rust-toolchain.toml.
-      - name: Install Rust
-        run: rustup toolchain install --no-self-update
-
-      # The compiled libraries are kept between runs, one cache per job. Only main saves them; other branches and tags read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Build
-        run: cargo build --release --locked
-
-      - name: Package
-        shell: bash
-        run: |
-          mkdir -p dist/swiftfind
-          cp target/release/swiftfind.exe target/release/sfind.exe ../LICENSE ../README.md dist/swiftfind/
-          python ../scripts/notices.py dist/swiftfind/THIRD-PARTY-LICENSES.txt
-
-      - name: Installer
-        run: |
-          $env:SWIFTFIND_FILES = "$PWD/dist/swiftfind"
-          cargo build --release --locked --features setup --bin setup
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          mkdir dist/setup
-          cp target/release/setup.exe dist/setup/swiftfind-setup.exe
-
-      # Installs, installs again over itself, then uninstalls, and checks what each step leaves behind.
-      # Only on the runner: on a PC it would replace the Swiftfind that is installed there.
-      - name: Install test
-        run: |
-          $ErrorActionPreference = "Stop"
-          $dir = "$env:LOCALAPPDATA\Programs\Swiftfind"
-          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Swiftfind.lnk"
-          $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Swiftfind"
-          function Test-OnPath { ((Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path -split ";") -contains $dir }
-          function Assert-That($ok, $what) { if (-not $ok) { throw "Install test: $what" } }
-          function Assert-Installed {
-            foreach ($f in "swiftfind.exe", "sfind.exe", "LICENSE", "README.md", "THIRD-PARTY-LICENSES.txt") {
-              Assert-That (Test-Path "$dir\$f") "$f is missing"
-            }
-            Assert-That (Test-Path $link) "no Start menu shortcut"
-            Assert-That (Test-Path $entry) "no entry in the installed apps"
-            Assert-That (Test-OnPath) "the folder is not on the path"
-          }
-
-          foreach ($round in "install", "install again") {
-            $p = Start-Process dist/setup/swiftfind-setup.exe -ArgumentList "/S" -Wait -PassThru
-            Assert-That ($p.ExitCode -eq 0) "$round ended with $($p.ExitCode)"
-            Assert-Installed
-          }
-          $version = (Get-ItemProperty $entry).DisplayVersion
-          Assert-That ($version -eq (cargo pkgid | Select-String -Pattern '[#@]([^#@]+)$').Matches[0].Groups[1].Value) "installed apps show version $version"
-
-          $quiet = (Get-ItemProperty $entry).QuietUninstallString
-          Start-Process cmd.exe -ArgumentList "/d /c `"$quiet`"" -Wait -WindowStyle Hidden
-          # The program deletes itself a few seconds after it ends.
-          for ($i = 0; $i -lt 30 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
-          if (Test-Path $dir) { throw "Install test: the folder is still there: $((Get-ChildItem $dir -Name) -join ', ')" }
-          Assert-That (-not (Test-Path $link)) "the Start menu shortcut is still there"
-          Assert-That (-not (Test-Path $entry)) "the installed apps entry is still there"
-          Assert-That (-not (Test-OnPath)) "the folder is still on the path"
-          "Installed, installed again and uninstalled cleanly."
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: swiftfind-setup
-          path: app/dist/setup
-          if-no-files-found: error
-          retention-days: 14
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: swiftfind-windows-x64
-          path: app/dist/swiftfind
-          if-no-files-found: error
-          retention-days: 14
+  ci:
+    uses: grigals/app-standards/.github/workflows/app-ci.yml@v1.0.1
+    with:
+      standards-ref: v1.0.1

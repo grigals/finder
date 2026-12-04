@@ -1,0 +1,2 @@
+# Managed by grigals/app-standards. Default rustfmt style for every app (no custom width).
+style_edition = "2024"

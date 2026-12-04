@@ -102,7 +102,10 @@ fn fetch(r: &Release, wake: &impl Fn()) -> Result<PathBuf, String> {
     if sha256(&bytes) != sum {
         return Err("The download didn't match GitHub's checksum and was thrown away".into());
     }
-    let file = dir.join(format!("swiftfind-{}-setup.exe", r.version));
+    let file = dir.join(format!(
+        "Swiftfind-Setup-{}.exe",
+        r.version.trim_start_matches('v')
+    ));
     std::fs::write(&file, &bytes).map_err(|_| "The download couldn't be saved")?;
     Ok(file)
 }
@@ -114,7 +117,7 @@ fn start(file: &Path, sum: &str) -> Result<(), String> {
         return Err("The downloaded setup changed since it was checked".into());
     }
     std::process::Command::new(file)
-        .args(["/S", "/START"])
+        .args(["--install", "--silent", "--start"])
         .spawn()
         .map(|_| ())
         .map_err(|_| "The setup couldn't be started".into())
@@ -151,11 +154,15 @@ pub struct Found {
 }
 pub static FOUND: Mutex<Option<Found>> = Mutex::new(None);
 
-/// `owner/name` of the project on GitHub.
+/// `owner/name` of the project on GitHub: `APP_REPO`, which the shared CI sets from appkit.toml, or else the
+/// repository named in Cargo.toml.
 pub fn project() -> &'static str {
-    env!("CARGO_PKG_REPOSITORY")
-        .trim_start_matches("https://github.com/")
-        .trim_end_matches('/')
+    match option_env!("APP_REPO") {
+        Some(r) if !r.is_empty() => r,
+        _ => env!("CARGO_PKG_REPOSITORY")
+            .trim_start_matches("https://github.com/")
+            .trim_end_matches('/'),
+    }
 }
 
 /// Takes `owner/name` and a pasted GitHub address; gives `owner/name`.

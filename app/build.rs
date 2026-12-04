@@ -15,19 +15,64 @@ fn main() {
         "src/glass.rs",
         "swiftfind.manifest",
         "vendor/toolchain/extra",
+        "src/bin/sfind.rs",
     ] {
         println!("cargo:rerun-if-changed={f}");
     }
+    // The updater's home repository, set by the shared CI from appkit.toml.
+    println!("cargo:rerun-if-env-changed=APP_REPO");
     let here = PathBuf::from(var("CARGO_MANIFEST_DIR"));
     // The compiler kept in vendor/ doesn't ship the graphics import library; it sits next to it.
     let dir = here.join("vendor/toolchain/extra");
     if var("CARGO_CFG_TARGET_ENV") == "gnu" && dir.exists() {
         println!("cargo:rustc-link-search=native={}", dir.display());
     }
+    sfind(&here, &dir);
     if var("CARGO_CFG_TARGET_OS") == "windows" {
         let res = Path::new(&var("OUT_DIR")).join("swiftfind.res");
         std::fs::write(&res, resources(&here)).unwrap();
         println!("cargo:rustc-link-arg-bins={}", res.display());
+    }
+}
+
+/// The console search, carried inside swiftfind.exe so the program can install it. It uses only the standard
+/// library, so rustc builds it directly, for the same target and with the same linker as the program.
+fn sfind(here: &Path, gnu_libs: &Path) {
+    let out = Path::new(&var("OUT_DIR")).join("sfind.exe");
+    let mut c = std::process::Command::new(var("RUSTC"));
+    c.arg(here.join("src/bin/sfind.rs"))
+        .args(["--edition", "2024", "--crate-name", "sfind", "--target"])
+        .arg(var("TARGET"))
+        .args([
+            "-C",
+            "opt-level=3",
+            "-C",
+            "panic=abort",
+            "-C",
+            "strip=symbols",
+        ])
+        .args(["-C", "target-feature=+crt-static", "-o"])
+        .arg(&out);
+    // The same flags as the program, so a linker chosen in .cargo/config.toml is used here too.
+    c.args(
+        var("CARGO_ENCODED_RUSTFLAGS")
+            .split('\x1f')
+            .filter(|f| !f.is_empty()),
+    );
+    let linker = var("RUSTC_LINKER");
+    if !linker.is_empty() {
+        c.arg(format!("-Clinker={linker}"));
+    }
+    if gnu_libs.exists() {
+        c.arg("-L").arg(gnu_libs);
+    }
+    let built = c.status().is_ok_and(|s| s.success());
+    if !built {
+        // Checking the code from Linux can't link a Windows program; the tests notice the empty file.
+        if cfg!(windows) {
+            panic!("build.rs: could not compile src/bin/sfind.rs");
+        }
+        std::fs::write(&out, b"").unwrap();
     }
 }
 

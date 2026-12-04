@@ -1,4 +1,4 @@
-# The one Rust version for local, CI and release builds. Change it here only; the CI cache follows it.
+# Managed by grigals/app-standards. One Rust version for every app, local and CI.
 [toolchain]
 channel = "1.99.1"
 profile = "minimal"

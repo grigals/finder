@@ -139,10 +139,18 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
 
+/// The text cursor stays lit instead of blinking. Set for `--demo`: CI's probe measures the window at rest, and with
+/// software OpenGL two frames a second for the caret cost more CPU time than its whole budget.
+pub static STEADY_CARET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn styles(ctx: &egui::Context) {
+    let steady = STEADY_CARET.load(std::sync::atomic::Ordering::Relaxed);
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         let p = Pal::new(theme == egui::Theme::Dark);
-        ctx.style_mut_of(theme, |s| style(s, &p));
+        ctx.style_mut_of(theme, |s| {
+            style(s, &p);
+            s.visuals.text_cursor.blink &= !steady;
+        });
     }
 }
 
