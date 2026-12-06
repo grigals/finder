@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> **DEVELOPER NOTE**
+>
+> This is my attempt to re-write a modern vibe coded alternative to a combination of tools I've used for over 10 years. Fast file search, duplicate file finding and locating what is causing a full diskspace.
+>
+> Feel free to submit ideas or a PR.
+
+
 <div align="center">
 
 <img src="app/icons/colour/icon.svg" width="96" height="96" alt="">
