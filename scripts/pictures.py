@@ -1,6 +1,5 @@
-"""Draws the README pictures from the program's own --screenshot mode, on the same backdrop as NetScan and
-PasteHistory: a calm gradient with one faint glow of the app's colour, the window with rounded corners and a soft
-shadow. Each picture is made in light and in dark (`-dark`).
+"""Draws the README pictures from the program's own --screenshot mode, on a colourful wallpaper in the manner
+of macOS, the window with rounded corners and a soft shadow. Each picture is made in light and in dark (`-dark`).
 
 The search pictures list only Windows' own folders, and the duplicates picture a folder of invented files, so no
 personal file is ever shown. Needs Pillow and a build in app/target/debug (scripts\\try.ps1 makes one).
@@ -21,9 +20,6 @@ EXE = pathlib.Path(os.environ.get("FINDER_EXE") or ROOT / "app" / "target" / "de
 DOCS = ROOT / "docs" / "screenshots"
 SIZE = (1440, 900)
 TMP = pathlib.Path(tempfile.mkdtemp())
-
-# Finder's blue; the backdrop is tinted with it, so each app's pictures feel its own.
-ACCENT = (59, 111, 245)
 
 
 def invented_duplicates():
@@ -63,33 +59,38 @@ def shot(name, *args, dark=False):
     return img
 
 
-def mix(a, b, t):
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
-
-def desktop(dark):
-    """A plain, calm backdrop: a soft diagonal gradient and one faint glow of the app's colour."""
-    top, bottom = ((30, 36, 48), (14, 17, 24)) if dark else ((238, 241, 248), (216, 222, 236))
-    w, h = SIZE
-    ramp = Image.linear_gradient("L").resize((w * 2, h * 2)).rotate(-30, resample=Image.BICUBIC)
+def desktop(dark, size=SIZE):
+    """A colourful wallpaper in the manner of macOS: a blue to coral gradient with large, soft blobs of colour.
+    In dark it is the same picture at dusk."""
+    w, h = size
+    k = 0.62 if dark else 1.0
+    dim = lambda c: tuple(round(x * k) for x in c)
+    ramp = Image.linear_gradient("L").resize((w * 2, h * 2)).rotate(60, resample=Image.BICUBIC)
     crop = ramp.crop((w // 2, h // 2, w // 2 + w, h // 2 + h))
-    img = Image.composite(Image.new("RGB", SIZE, bottom), Image.new("RGB", SIZE, top), crop)
-    glow = Image.new("L", SIZE, 0)
-    ImageDraw.Draw(glow).ellipse((-300, -420, 900, 420), fill=90 if dark else 70)
-    tint = Image.new("RGB", SIZE, mix(top, ACCENT, 0.35 if dark else 0.25))
-    img.paste(tint, mask=glow.filter(ImageFilter.GaussianBlur(180)))
+    img = Image.composite(Image.new("RGB", size, dim((250, 128, 112))), Image.new("RGB", size, dim((44, 76, 190))), crop)
+    # Where each blob sits, as parts of the width and height, its radius as a part of the width, and its colour.
+    for x, y, r, c in (
+        (0.10, 0.12, 0.30, (255, 186, 70)),
+        (0.88, 0.80, 0.34, (60, 200, 190)),
+        (0.46, 0.92, 0.26, (176, 92, 226)),
+        (0.86, 0.06, 0.24, (255, 96, 140)),
+    ):
+        mask = Image.new("L", size, 0)
+        ImageDraw.Draw(mask).ellipse((x * w - r * w, y * h - r * w, x * w + r * w, y * h + r * w), fill=225)
+        img.paste(dim(c), mask=mask.filter(ImageFilter.GaussianBlur(w // 14)))
     return img.convert("RGBA")
 
 
-def framed(window, dark):
-    canvas = desktop(dark)
-    if window.width > SIZE[0] - 120 or window.height > SIZE[1] - 120:
-        scale = min((SIZE[0] - 120) / window.width, (SIZE[1] - 120) / window.height)
+def framed(window, dark, size=SIZE):
+    canvas = desktop(dark, size)
+    if window.width > size[0] - 120 or window.height > size[1] - 120:
+        scale = min((size[0] - 120) / window.width, (size[1] - 120) / window.height)
         window = window.resize((round(window.width * scale), round(window.height * scale)), Image.LANCZOS)
-    at = ((SIZE[0] - window.width) // 2, (SIZE[1] - window.height) // 2)
-    shadow = Image.new("L", SIZE, 0)
-    shadow.paste(window.getchannel("A").point(lambda a: a * (130 if dark else 70) // 255), (at[0], at[1] + 14))
-    canvas.paste((0, 0, 0, 255) if dark else (20, 30, 50, 255), mask=shadow.filter(ImageFilter.GaussianBlur(26)))
+    at = ((size[0] - window.width) // 2, (size[1] - window.height) // 2)
+    shadow = Image.new("L", size, 0)
+    shadow.paste(window.getchannel("A").point(lambda a: a * (150 if dark else 110) // 255), (at[0], at[1] + 16))
+    canvas.paste((0, 0, 0, 255) if dark else (20, 20, 60, 255), mask=shadow.filter(ImageFilter.GaussianBlur(28)))
     canvas.alpha_composite(window, at)
     return canvas
 
