@@ -103,7 +103,7 @@ pub fn starts_with_windows() -> bool {
         RegGetValueW(
             HKEY_CURRENT_USER,
             wide(RUN).as_ptr(),
-            wide("Swiftfind").as_ptr(),
+            wide("Finder").as_ptr(),
             RRF_RT_REG_SZ,
             std::ptr::null_mut(),
             b.as_mut_ptr().cast(),
@@ -120,7 +120,7 @@ pub fn start_with_windows(on: bool) -> bool {
                 RegDeleteKeyValueW(
                     HKEY_CURRENT_USER,
                     wide(RUN).as_ptr(),
-                    wide("Swiftfind").as_ptr()
+                    wide("Finder").as_ptr()
                 ),
                 ERROR_SUCCESS | ERROR_FILE_NOT_FOUND
             );
@@ -130,12 +130,20 @@ pub fn start_with_windows(on: bool) -> bool {
         RegSetKeyValueW(
             HKEY_CURRENT_USER,
             wide(RUN).as_ptr(),
-            wide("Swiftfind").as_ptr(),
+            wide("Finder").as_ptr(),
             REG_SZ,
             c.as_ptr().cast(),
             (c.len() * 2) as u32,
         ) == 0
     }
+}
+
+/// Removes a start with Windows set up under another name; true if there was one.
+pub fn drop_old_start(name: &str) -> bool {
+    // SAFETY: both names end in a nul and outlive the call.
+    let r =
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(RUN).as_ptr(), wide(name).as_ptr()) };
+    r == ERROR_SUCCESS
 }
 
 pub fn elevated() -> bool {
@@ -792,7 +800,7 @@ mod tests {
     }
     #[test]
     fn renaming() {
-        let d = std::env::temp_dir().join(format!("swiftfind-rename-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("finder-rename-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for n in ["a.txt", "b.txt"] {
             std::fs::write(d.join(n), n).unwrap();

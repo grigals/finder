@@ -217,6 +217,7 @@ impl Default for Settings {
 }
 
 fn dir(var: &str) -> Option<PathBuf> {
+    // Kept from Swiftfind, the earlier name, so settings and the index carry over.
     Some(PathBuf::from(std::env::var_os(var)?).join("Swiftfind"))
 }
 pub fn file() -> Option<PathBuf> {

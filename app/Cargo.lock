@@ -584,6 +584,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
+name = "finder"
+version = "0.5.1"
+dependencies = [
+ "bytemuck",
+ "chrono",
+ "eframe",
+ "hashbrown",
+ "memchr",
+ "parking_lot 0.13.0",
+ "png",
+ "raw-window-handle",
+ "rayon",
+ "regex",
+ "rfd",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1956,27 +1977,6 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
-
-[[package]]
-name = "swiftfind"
-version = "0.5.1"
-dependencies = [
- "bytemuck",
- "chrono",
- "eframe",
- "hashbrown",
- "memchr",
- "parking_lot 0.13.0",
- "png",
- "raw-window-handle",
- "rayon",
- "regex",
- "rfd",
- "serde",
- "serde_json",
- "unicode-normalization",
- "windows-sys 0.101.0",
-]
 
 [[package]]
 name = "syn"

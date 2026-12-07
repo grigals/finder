@@ -27,7 +27,7 @@ pub fn listen(f: impl Fn() + Send + 'static) {
     ONCE.call_once(|| {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
-            let class = wide("SwiftfindDriveWindow");
+            let class = wide("FinderDriveWindow");
             let mut wc: WNDCLASSW = std::mem::zeroed();
             wc.lpfnWndProc = Some(proc);
             wc.hInstance = GetModuleHandleW(std::ptr::null());

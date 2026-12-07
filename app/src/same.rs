@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn finds_equal_files() {
-        let dir = std::env::temp_dir().join(format!("swiftfind-same-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("finder-same-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut big = vec![7u8; 100_000];
         std::fs::write(dir.join("big 1.bin"), &big).unwrap();

@@ -655,8 +655,7 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new(tag: &str) -> Temp {
-            let d =
-                std::env::temp_dir().join(format!("swiftfind-dup-{tag}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("finder-dup-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             Temp(d)

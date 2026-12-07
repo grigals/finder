@@ -354,9 +354,9 @@ mod tests {
     /// Only where the temporary folder is on a drive with a journal.
     #[test]
     fn sees_real_changes() {
-        let dir = std::env::var_os("SWIFTFIND_TEST_DIR")
+        let dir = std::env::var_os("FINDER_TEST_DIR")
             .map_or_else(std::env::temp_dir, Into::into)
-            .join(format!("swiftfind-journal-{}", std::process::id()));
+            .join(format!("finder-journal-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("old")).unwrap();
         let root = std::fs::canonicalize(&dir)
             .unwrap()

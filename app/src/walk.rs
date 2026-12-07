@@ -303,8 +303,7 @@ mod tests {
     impl Temp {
         /// sub/deep/b.txt, a.txt (5 bytes) and skip/c.txt in a folder of their own.
         fn new(tag: &str) -> Temp {
-            let d =
-                std::env::temp_dir().join(format!("swiftfind-walk-{tag}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("finder-walk-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(d.join("sub\\deep")).unwrap();
             std::fs::create_dir_all(d.join("skip")).unwrap();

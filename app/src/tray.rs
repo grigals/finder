@@ -16,6 +16,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+// Named as in Swiftfind, the earlier name, so a new copy or its setup finds an older one that runs and closes it.
 const CLASS: &str = "SwiftfindHelperWindow";
 const M_TRAY: u32 = WM_APP + 1;
 const M_SHOW: u32 = WM_APP + 2;
@@ -339,7 +340,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     if !i.is_null() {
                         d.hIcon = i;
                     }
-                    for (k, c) in "Swiftfind".encode_utf16().enumerate() {
+                    for (k, c) in "Finder".encode_utf16().enumerate() {
                         d.szTip[k] = c;
                     }
                     if Shell_NotifyIconW(NIM_MODIFY, &d) == 0 {
@@ -380,7 +381,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     WM_LBUTTONUP => show(),
                     WM_RBUTTONUP => {
                         let menu = CreatePopupMenu();
-                        AppendMenuW(menu, MF_STRING, 1, wide("Open Swiftfind").as_ptr());
+                        AppendMenuW(menu, MF_STRING, 1, wide("Open Finder").as_ptr());
                         AppendMenuW(menu, MF_STRING, 3, wide("Glance").as_ptr());
                         AppendMenuW(menu, MF_STRING, 2, wide("Exit").as_ptr());
                         let mut p = POINT { x: 0, y: 0 };

@@ -16,13 +16,13 @@ import tempfile
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-# SWIFTFIND_EXE names another build, e.g. when a second folder shares this one's build folder.
-EXE = pathlib.Path(os.environ.get("SWIFTFIND_EXE") or ROOT / "app" / "target" / "debug" / "swiftfind.exe")
+# FINDER_EXE names another build, e.g. when a second folder shares this one's build folder.
+EXE = pathlib.Path(os.environ.get("FINDER_EXE") or ROOT / "app" / "target" / "debug" / "Finder.exe")
 DOCS = ROOT / "docs" / "screenshots"
 SIZE = (1440, 900)
 TMP = pathlib.Path(tempfile.mkdtemp())
 
-# Swiftfind's blue; the backdrop is tinted with it, so each app's pictures feel its own.
+# Finder's blue; the backdrop is tinted with it, so each app's pictures feel its own.
 ACCENT = (59, 111, 245)
 
 

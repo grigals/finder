@@ -1,5 +1,5 @@
 //! Looks for a newer release, and on request downloads its setup, checks it against GitHub's checksum and starts it.
-//! Only Swiftfind's own releases install; those from another address are only shown.
+//! Only Finder's own releases install; those from another address are only shown.
 use crate::shell;
 use crate::walk::wide;
 use parking_lot::Mutex;
@@ -30,7 +30,7 @@ pub struct Release {
 }
 
 impl Release {
-    /// Only a setup from Swiftfind's own releases, with a checksum to check it against, is started.
+    /// Only a setup from Finder's own releases, with a checksum to check it against, is started.
     pub fn installable(&self, from: &str) -> bool {
         let own = format!("https://github.com/{}/releases/download/", project()).to_lowercase();
         from.eq_ignore_ascii_case(project())
@@ -103,7 +103,7 @@ fn fetch(r: &Release, wake: &impl Fn()) -> Result<PathBuf, String> {
         return Err("The download didn't match GitHub's checksum and was thrown away".into());
     }
     let file = dir.join(format!(
-        "Swiftfind-Setup-{}.exe",
+        "Finder-Setup-{}.exe",
         r.version.trim_start_matches('v')
     ));
     std::fs::write(&file, &bytes).map_err(|_| "The download couldn't be saved")?;
@@ -332,7 +332,7 @@ fn ask(host: &str, path: &str) -> Option<Answer> {
     let net = |h: *mut c_void| (!h.is_null()).then_some(Net(h));
     unsafe {
         let s = net(WinHttpOpen(
-            wide("Swiftfind").as_ptr(),
+            wide("Finder").as_ptr(),
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             std::ptr::null(),
             std::ptr::null(),
@@ -462,13 +462,13 @@ mod tests {
     #[test]
     fn setups_and_checksums() {
         let own = format!(
-            "https://github.com/{}/releases/download/v9.0.0/swiftfind-v9.0.0-setup.exe",
+            "https://github.com/{}/releases/download/v9.0.0/finder-v9.0.0-setup.exe",
             project()
         );
         let sum = "AB".repeat(32);
         let json = format!(
             r#"{{"tag_name":"v9.0.0","assets":[{{"name":"SHA256SUMS.txt"}},
-            {{"name":"swiftfind-v9.0.0-setup.exe","browser_download_url":"{own}","size":5,"digest":"sha256:{sum}"}}]}}"#
+            {{"name":"finder-v9.0.0-setup.exe","browser_download_url":"{own}","size":5,"digest":"sha256:{sum}"}}]}}"#
         );
         let r = one(json.as_bytes()).unwrap();
         assert_eq!(

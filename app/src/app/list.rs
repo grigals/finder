@@ -295,7 +295,7 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| match &stage {
                     crate::update::Stage::Getting(share) => {
-                        ui.label(format!("Downloading Swiftfind {}", r.version));
+                        ui.label(format!("Downloading Finder {}", r.version));
                         let bar = egui::ProgressBar::new(*share)
                             .desired_width(120.0)
                             .show_percentage();
@@ -304,7 +304,7 @@ impl App {
                     crate::update::Stage::Installing => {
                         ui.spinner();
                         ui.label(format!(
-                            "Installing Swiftfind {}. It opens again by itself.",
+                            "Installing Finder {}. It opens again by itself.",
                             r.version
                         ));
                     }
@@ -312,7 +312,7 @@ impl App {
                         if let crate::update::Stage::Failed(e) = &stage {
                             ui.colored_label(pal(ui).warn, e);
                         } else {
-                            ui.label(format!("Swiftfind {} is available.", r.version));
+                            ui.label(format!("Finder {} is available.", r.version));
                         }
                         if r.installable(&self.s.update_from) {
                             if ui.button("Update").clicked() {

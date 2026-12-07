@@ -2,10 +2,10 @@
 standards = "v1.0.1"
 
 [app]
-name = "Swiftfind"
-crate = "swiftfind"
-exe = "swiftfind.exe"
-installed_exe = "swiftfind.exe"
+name = "Finder"
+crate = "finder"
+exe = "Finder.exe"
+installed_exe = "Finder.exe"
 repo = "grigals/swiftfind"
 
 [check]
@@ -18,7 +18,7 @@ extra_files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
 portable_zip = false
 
 [install]
-expect = ["swiftfind.exe", "sfind.exe", "LICENSE", "THIRD-PARTY-LICENSES.txt"]
+expect = ["Finder.exe", "sfind.exe", "LICENSE", "THIRD-PARTY-LICENSES.txt"]
 
 [probe]
 args = ["--demo"]

@@ -16,7 +16,7 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 10] = [
         Tab::General,
         "General",
         symbol::SETTINGS,
-        "How Swiftfind starts and behaves",
+        "How Finder starts and behaves",
         &[
             "Start with Windows",
             "Keep running when the window is closed",
@@ -79,7 +79,7 @@ const TABS: [(Tab, &str, &str, &str, &[&str]); 10] = [
         Tab::Index,
         "Index",
         symbol::DRIVE,
-        "Where Swiftfind looks, and what it leaves out",
+        "Where Finder looks, and what it leaves out",
         &[
             "All drives in this PC",
             "USB drives",
@@ -658,7 +658,7 @@ impl App {
             row(
                 ui,
                 "Settings file",
-                "settings.json in %APPDATA%\\Swiftfind",
+                "settings.json in %APPDATA%\\Finder",
                 |ui| {
                     if ui.button("Edit").clicked() && !self.transient {
                         self.save();
@@ -676,7 +676,7 @@ impl App {
             row(
                 ui,
                 "Index file",
-                "index.db in %LOCALAPPDATA%\\Swiftfind; made again when it is missing",
+                "index.db in %LOCALAPPDATA%\\Finder; made again when it is missing",
                 |ui| {
                     if ui.button("Show in folder").clicked()
                         && !self.transient
@@ -687,13 +687,13 @@ impl App {
                 },
             );
         });
-        ui.label(egui::RichText::new("Changes you save in the settings file count at once, while Swiftfind runs, so a copy of it is a backup. A value it can't use is replaced by the usual one. If the file can't be read at all, it is kept as settings.bad.json.").weak());
+        ui.label(egui::RichText::new("Changes you save in the settings file count at once, while Finder runs, so a copy of it is a backup. A value it can't use is replaced by the usual one. If the file can't be read at all, it is kept as settings.bad.json.").weak());
         heading(ui, "Start over");
         card(ui, |ui| {
             row(
                 ui,
                 "Reset all settings",
-                "Where Swiftfind looks, bookmarks and recent searches stay",
+                "Where Finder looks, bookmarks and recent searches stay",
                 |ui| {
                     if !page.resetting {
                         page.resetting = ui.button("Reset...").clicked();

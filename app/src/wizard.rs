@@ -1,7 +1,7 @@
-//! The window that installs, updates or removes Swiftfind. The installer and the program share it.
+//! The window that installs, updates or removes Finder. The installer and the program share it.
 use crate::theme::{self, Look, Pal, alpha, bold, pal};
+use crate::titlebar;
 use crate::ui::{self, symbol};
-use crate::{glass, titlebar};
 use eframe::egui::{
     self, Align, Color32, Layout, Rect, RichText, Sense, Ui, UiBuilder, ViewportCommand, pos2, vec2,
 };
@@ -71,15 +71,10 @@ pub fn show(
         open: true,
         settings: false,
     }));
-    const N: usize = 64;
-    let icon = egui::IconData {
-        rgba: glass::draw(N),
-        width: N as u32,
-        height: N as u32,
-    };
+    let icon = theme::app_icon(64);
     let title = match task {
-        Task::Remove => "Remove Swiftfind",
-        _ => "Swiftfind Setup",
+        Task::Remove => "Remove Finder",
+        _ => "Finder Setup",
     };
     let mut vp = egui::ViewportBuilder::default()
         .with_title(title)
@@ -181,9 +176,9 @@ impl Wizard {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add_space(6.0);
                 let text = match self.task {
-                    Task::Install => "Install Swiftfind",
-                    Task::Update => "Update Swiftfind",
-                    Task::Remove => "Remove Swiftfind",
+                    Task::Install => "Install Finder",
+                    Task::Update => "Update Finder",
+                    Task::Remove => "Remove Finder",
                 };
                 ui.label(RichText::new(text).font(bold(24.0)));
                 let v = format!("Version {}", self.version);
@@ -205,7 +200,7 @@ impl Wizard {
             switch(ui, &mut c.start_with_windows, "Start with Windows", more);
             switch(ui, &mut c.desktop, "Shortcut on the desktop", "");
         }
-        switch(ui, &mut c.open, "Open Swiftfind when done", "");
+        switch(ui, &mut c.open, "Open Finder when done", "");
         note(
             ui,
             "Installs for you only; no administrator rights are needed.",
@@ -213,7 +208,7 @@ impl Wizard {
         if self.task == Task::Update {
             note(
                 ui,
-                "Your settings stay. Swiftfind is closed for the update if it is running.",
+                "Your settings stay. Finder is closed for the update if it is running.",
             );
         }
     }
@@ -404,14 +399,12 @@ impl eframe::App for Wizard {
                         ui.label(RichText::new(t).color(p.dim));
                     });
                 }
-                Stage::Done if remove => {
-                    message(ui, symbol::CHECK, p.ok, "Swiftfind was removed", "")
-                }
+                Stage::Done if remove => message(ui, symbol::CHECK, p.ok, "Finder was removed", ""),
                 Stage::Done => message(
                     ui,
                     symbol::CHECK,
                     p.ok,
-                    "Swiftfind is ready",
+                    "Finder is ready",
                     "Find it in the Start menu",
                 ),
                 Stage::Failed(e) => message(ui, symbol::WARN, p.warn, "That didn't work", e),
