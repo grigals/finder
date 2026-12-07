@@ -177,7 +177,7 @@ claude mcp add --scope user finder -- "C:\path\to\Finder.exe" --mcp
 
 ## Install
 
-Run `Finder-Setup-x.y.z.exe` from the [newest release](https://github.com/grigals/swiftfind/releases). It installs
+Run `Finder-Setup-x.y.z.exe` from the [newest release](https://github.com/grigals/finder/releases). It installs
 for the current user and needs no administrator rights; remove it again in Windows Settings > Apps. Updating from
 Swiftfind, as it was called before, moves the program to `%LOCALAPPDATA%\Programs\Finder`. Its shortcuts and start
 with Windows carry over, and settings and the index stay in their `Swiftfind` folders. If you added it to an AI tool
