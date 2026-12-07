@@ -272,13 +272,6 @@ impl App {
                     ui.spinner();
                     ui.weak(format!("Updating... {found}"));
                     ui.ctx().request_repaint_after(Duration::from_millis(200));
-                } else if self.e.searching.load(Relaxed) {
-                    ui.spinner();
-                    ui.weak("Searching...");
-                }
-                if let Some(r) = &self.res {
-                    ui.weak(format!("{:.1} ms", r.took.as_secs_f64() * 1000.0))
-                        .on_hover_text("How long the last search took");
                 }
             });
         });
