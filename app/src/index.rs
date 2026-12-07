@@ -836,7 +836,7 @@ mod tests {
     #[test]
     fn save_load() {
         let ix = sample();
-        let p = std::env::temp_dir().join(format!("swiftfind-test-{}.db", std::process::id()));
+        let p = std::env::temp_dir().join(format!("finder-test-{}.db", std::process::id()));
         ix.save(&p, "k", "more").unwrap();
         assert!(Index::load(&p, "other").is_none());
         let (b, more) = Index::load(&p, "k").unwrap();
@@ -851,7 +851,7 @@ mod tests {
     /// A damaged index file may be refused or give odd results, but must never crash.
     #[test]
     fn damaged_files_never_crash() {
-        let p = std::env::temp_dir().join(format!("swiftfind-damage-{}.db", std::process::id()));
+        let p = std::env::temp_dir().join(format!("finder-damage-{}.db", std::process::id()));
         sample().save(&p, "k", "more").unwrap();
         let good = std::fs::read(&p).unwrap();
         for at in 0..good.len() {

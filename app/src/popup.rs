@@ -20,7 +20,7 @@ use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub const TITLE: &str = "Swiftfind Glance";
+pub const TITLE: &str = "Finder Glance";
 const WIDTH: f32 = 640.0;
 const HEAD: f32 = 60.0;
 const ROW: f32 = 44.0;

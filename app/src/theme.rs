@@ -334,7 +334,34 @@ pub fn image(ui: &Ui, id: egui::TextureId, r: Rect) {
     ui.painter().image(id, r, all, Color32::WHITE);
 }
 
-/// The program's icon, drawn for the exact number of pixels it covers, so it stays sharp at every size and scale.
+/// The program's icon, from the smallest of its pictures that is at least `n` pixels wide (or the largest).
+pub fn app_icon(n: usize) -> egui::IconData {
+    let side = |h: &[u8]| if h[0] == 0 { 256 } else { usize::from(h[0]) };
+    let pick = crate::glass::images()
+        .filter(|(h, _)| side(h) >= n)
+        .min_by_key(|(h, _)| side(h))
+        .or_else(|| crate::glass::images().max_by_key(|(h, _)| side(h)));
+    let decode = |png_bytes: &[u8]| {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes))
+            .read_info()
+            .ok()?;
+        let mut rgba = vec![0; reader.output_buffer_size()?];
+        let info = reader.next_frame(&mut rgba).ok()?;
+        (info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight).then(
+            || {
+                rgba.truncate(info.buffer_size());
+                egui::IconData {
+                    rgba,
+                    width: info.width,
+                    height: info.height,
+                }
+            },
+        )
+    };
+    pick.and_then(|(_, b)| decode(b)).unwrap_or_default()
+}
+
+/// The program's icon, from the picture closest to the pixels it covers, so it stays sharp at every size and scale.
 pub fn logo(ui: &Ui, r: Rect) {
     let ppp = ui.ctx().pixels_per_point();
     let px = (r.width() * ppp).round().max(1.0) as usize;
@@ -342,7 +369,9 @@ pub fn logo(ui: &Ui, r: Rect) {
     let ctx = ui.ctx();
     let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id));
     let texture = texture.unwrap_or_else(|| {
-        let i = egui::ColorImage::from_rgba_unmultiplied([px, px], &crate::glass::draw(px));
+        let icon = app_icon(px);
+        let size = [icon.width as usize, icon.height as usize];
+        let i = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
         let t = ctx.load_texture(format!("logo {px}"), i, egui::TextureOptions::LINEAR);
         ctx.data_mut(|d| d.insert_temp(id, t.clone()));
         t
@@ -370,7 +399,7 @@ pub fn title_bar(ui: &mut Ui, bar: Rect) -> bool {
     ui.painter().text(
         pos2(bar.left() + 48.0, y),
         Align2::LEFT_CENTER,
-        "Swiftfind",
+        "Finder",
         bold(14.5),
         pal(ui).text,
     );
@@ -797,6 +826,25 @@ pub fn field(ui: &mut Ui, text: &mut String, icon: &str, hint: &str, width: f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_pictures_decode() {
+        for (n, want) in [
+            (1, 16),
+            (16, 16),
+            (30, 32),
+            (64, 64),
+            (100, 128),
+            (256, 256),
+            (900, 256),
+        ] {
+            let icon = app_icon(n);
+            assert_eq!((icon.width, icon.height), (want, want), "{n}");
+            assert_eq!(icon.rgba.len(), (want * want * 4) as usize);
+            assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+            assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
+        }
+    }
 
     #[test]
     fn reads_colours() {

@@ -13,7 +13,8 @@ fn main() {
     for f in [
         "build.rs",
         "src/glass.rs",
-        "swiftfind.manifest",
+        "icons/Finder.ico",
+        "finder.manifest",
         "vendor/toolchain/extra",
         "src/bin/sfind.rs",
     ] {
@@ -29,13 +30,13 @@ fn main() {
     }
     sfind(&here, &dir);
     if var("CARGO_CFG_TARGET_OS") == "windows" {
-        let res = Path::new(&var("OUT_DIR")).join("swiftfind.res");
+        let res = Path::new(&var("OUT_DIR")).join("finder.res");
         std::fs::write(&res, resources(&here)).unwrap();
         println!("cargo:rustc-link-arg-bins={}", res.display());
     }
 }
 
-/// The console search, carried inside swiftfind.exe so the program can install it. It uses only the standard
+/// The console search, carried inside Finder.exe so the program can install it. It uses only the standard
 /// library, so rustc builds it directly, for the same target and with the same linker as the program.
 fn sfind(here: &Path, gnu_libs: &Path) {
     let out = Path::new(&var("OUT_DIR")).join("sfind.exe");
@@ -84,16 +85,13 @@ fn resources(here: &Path) -> Vec<u8> {
     // Every .res file starts with an empty entry.
     let mut out = vec![];
     entry(&mut out, 0, 0, 0, &[]);
-    let sizes = [16usize, 20, 24, 32, 40, 48, 64, 256];
-    let mut group = vec![0, 0, 1, 0];
-    group.extend((sizes.len() as u16).to_le_bytes());
-    for (k, &n) in sizes.iter().enumerate() {
-        let image = dib(n);
-        let side = if n == 256 { 0 } else { n as u8 };
-        group.extend([side, side, 0, 0, 1, 0, 32, 0]);
-        group.extend((image.len() as u32).to_le_bytes());
-        group.extend((k as u16 + 1).to_le_bytes());
-        entry(&mut out, 3, k as u16 + 1, 0x409, &image);
+    // The icon group is the ICO's own directory, with resource IDs in place of the offsets into the file.
+    let mut group = glass::ICO[..6].to_vec();
+    for (k, (header, image)) in glass::images().enumerate() {
+        let id = k as u16 + 1;
+        group.extend(&header[..12]);
+        group.extend(id.to_le_bytes());
+        entry(&mut out, 3, id, 0x409, image);
     }
     entry(&mut out, 14, 1, 0x409, &group);
     entry(&mut out, 16, 1, 0x409, &version());
@@ -102,7 +100,7 @@ fn resources(here: &Path) -> Vec<u8> {
         24,
         1,
         0x409,
-        &std::fs::read(here.join("swiftfind.manifest")).unwrap(),
+        &std::fs::read(here.join("finder.manifest")).unwrap(),
     );
     out
 }
@@ -123,33 +121,6 @@ fn entry(out: &mut Vec<u8>, kind: u16, id: u16, lang: u16, data: &[u8]) {
 
 fn pad(b: &mut Vec<u8>) {
     b.resize(b.len().next_multiple_of(4), 0);
-}
-
-/// An icon image: header, pixels from the bottom up, then an unused mask.
-fn dib(n: usize) -> Vec<u8> {
-    let rgba = glass::draw(n);
-    let mut b = vec![];
-    for v in [
-        40,
-        n as u32,
-        2 * n as u32,
-        1 | 32 << 16,
-        0,
-        (n * n * 4) as u32,
-        0,
-        0,
-        0,
-        0,
-    ] {
-        b.extend(v.to_le_bytes());
-    }
-    for row in rgba.chunks_exact(n * 4).rev() {
-        for p in row.as_chunks::<4>().0 {
-            b.extend([p[2], p[1], p[0], p[3]]);
-        }
-    }
-    b.resize(b.len() + n.div_ceil(32) * 4 * n, 0);
-    b
 }
 
 /// One block of the version resource.
@@ -201,16 +172,16 @@ fn version() -> Vec<u8> {
     .collect();
     let v = var("CARGO_PKG_VERSION");
     let text = [
-        ("CompanyName", "Swiftfind contributors"),
-        ("FileDescription", "Swiftfind"),
+        ("CompanyName", "Finder contributors"),
+        ("FileDescription", "Finder"),
         ("FileVersion", &v),
-        ("InternalName", "swiftfind"),
+        ("InternalName", "Finder"),
         (
             "LegalCopyright",
-            "Copyright (c) 2026 Swiftfind contributors. MIT License.",
+            "Copyright (c) 2026 Finder contributors. MIT License.",
         ),
-        ("OriginalFilename", "swiftfind.exe"),
-        ("ProductName", "Swiftfind"),
+        ("OriginalFilename", "Finder.exe"),
+        ("ProductName", "Finder"),
         ("ProductVersion", &v),
     ]
     .map(|(k, v)| block(k, true, &utf16(v), &[]));

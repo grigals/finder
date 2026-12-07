@@ -138,7 +138,7 @@ fn code(ui: &mut egui::Ui, text: &str, rows: usize) {
 }
 
 pub(super) fn ai(ui: &mut egui::Ui, page: &mut Page) {
-    ui.add(egui::Label::new("An AI program that supports MCP can find files for you through Swiftfind. It sees file and folder names, places, sizes and dates. It can't read what is inside files, or open, change or delete anything.").wrap());
+    ui.add(egui::Label::new("An AI program that supports MCP can find files for you through Finder. It sees file and folder names, places, sizes and dates. It can't read what is inside files, or open, change or delete anything.").wrap());
     for (name, more, text, rows) in [
         (
             "Most AI programs",
@@ -169,7 +169,7 @@ pub(super) fn ai(ui: &mut egui::Ui, page: &mut Page) {
     ui.weak(
         "Then restart the AI program and ask, for example, \"find the PDFs I changed this week\".",
     );
-    ui.weak("It works best while Swiftfind is open. If it is closed, the AI connection keeps an index of its own.");
+    ui.weak("It works best while Finder is open. If it is closed, the AI connection keeps an index of its own.");
 }
 
 /// The rows of a table that contain the text.
@@ -310,9 +310,9 @@ impl App {
             line(ui);
             let admin = shell::elevated();
             let more = if admin {
-                "Swiftfind runs as administrator"
+                "Finder runs as administrator"
             } else {
-                "Reads NTFS drives faster, until Swiftfind is closed"
+                "Reads NTFS drives faster, until Finder is closed"
             };
             row(ui, "Administrator", more, |ui| {
                 if ui
@@ -337,7 +337,7 @@ impl App {
 
     pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
         let p = pal(ui);
-        let here = format!("Swiftfind {VERSION}");
+        let here = format!("Finder {VERSION}");
         let stage = update::stage();
         let (icon, tint, said, more) = match (&self.news, self.looking) {
             (Some(r), _) if matches!(stage, update::Stage::Getting(_)) => (
@@ -350,7 +350,7 @@ impl App {
                 symbol::SYNC,
                 p.accent_text(),
                 format!("Installing version {}", r.version),
-                "Swiftfind closes and opens again by itself".into(),
+                "Finder closes and opens again by itself".into(),
             ),
             (Some(_), _) if matches!(stage, update::Stage::Failed(_)) => (
                 symbol::WARN,
@@ -460,7 +460,7 @@ impl App {
                 ui,
                 &mut s.updates,
                 "Check automatically",
-                "Once a day, when Swiftfind starts",
+                "Once a day, when Finder starts",
             );
         });
         let before = (s.update_early, s.update_from.clone());
@@ -501,7 +501,7 @@ impl App {
             });
             if s.update_from != update::project() {
                 line(ui);
-                row(ui, "Swiftfind's own address", update::project(), |ui| {
+                row(ui, "Finder's own address", update::project(), |ui| {
                     if ui.button("Use it").clicked() {
                         s.update_from = update::project().into();
                         page.from = None;
@@ -514,7 +514,7 @@ impl App {
             self.looking = Looking::No;
         }
         ui.weak(if s.update_from == update::project() {
-            "Updates install only when you choose, from Swiftfind's own releases, after the download is checked against GitHub's checksum."
+            "Updates install only when you choose, from Finder's own releases, after the download is checked against GitHub's checksum."
         } else {
             "Releases from another address are only shown, never installed."
         });
@@ -530,7 +530,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Swiftfind").font(bold(24.0)));
+                    ui.label(egui::RichText::new("Finder").font(bold(24.0)));
                     let what = format!("Version {VERSION}  ·  a fast file search for Windows");
                     ui.add(egui::Label::new(egui::RichText::new(what).weak()).wrap());
                 });
@@ -605,7 +605,7 @@ impl App {
 }
 
 fn details(v: &[(&str, String)]) -> String {
-    let mut t = format!("Swiftfind {VERSION}\r\n");
+    let mut t = format!("Finder {VERSION}\r\n");
     for (name, value) in v {
         t += &format!("{name}: {value}\r\n");
     }
@@ -626,6 +626,6 @@ mod tests {
     #[test]
     fn details_are_plain_text() {
         let t = details(&[("Files", "5".into())]);
-        assert!(t.starts_with("Swiftfind ") && t.ends_with("\r\nFiles: 5\r\n"));
+        assert!(t.starts_with("Finder ") && t.ends_with("\r\nFiles: 5\r\n"));
     }
 }

@@ -8,11 +8,13 @@
 
 <div align="center">
 
-<img src="app/icons/colour/icon.svg" width="96" height="96" alt="">
+<img src="docs/screenshots/icon.png" width="96" height="96" alt="">
 
-# Swiftfind
+# Finder
 
 **Every file on your PC, as fast as you can type.**
+
+*Formerly Swiftfind*
 
 A very fast file and folder search for Windows: a million names in a few milliseconds, as you type.
 
@@ -52,7 +54,7 @@ A very fast file and folder search for Windows: a million names in a few millise
 | `Alt+Enter` | All results in the main window |
 
 Right-click a result for more. The hotkey, the number of results and the glass are under Settings > Glance
-(`Ctrl+,` in the main window). Closing the main window leaves Swiftfind in the notification area, so that the hotkey
+(`Ctrl+,` in the main window). Closing the main window leaves Finder in the notification area, so that the hotkey
 keeps working; that can be changed under Settings > General.
 
 ## Searching
@@ -125,8 +127,8 @@ folder to look inside. The sizes come from the index, so there is nothing to sca
 </details>
 
 Settings apply at once. They live in `%APPDATA%\Swiftfind\settings.json`, a text file you can edit; changes count
-within a few seconds while Swiftfind runs. The index is kept in `%LOCALAPPDATA%\Swiftfind`. Settings > Backup and
-files opens both, and resets the settings while keeping where Swiftfind looks, bookmarks and recent searches.
+within a few seconds while Finder runs. The index is kept in `%LOCALAPPDATA%\Swiftfind`. Settings > Backup and
+files opens both, and resets the settings while keeping where Finder looks, bookmarks and recent searches.
 
 ## Speed
 
@@ -144,7 +146,7 @@ With a million made-up files and folders, on one PC:
 | `dupe:` | 1,422 | 92.1 ms |
 
 Those are means of repeated runs. Loading the saved index took 70 ms, and sorting everything by another column
-about 24 ms at best. The index takes 71 MB. To measure your own PC, run `swiftfind --bench`.
+about 24 ms at best. The index takes 71 MB. To measure your own PC, run `Finder --bench`.
 
 ## Command line
 
@@ -152,9 +154,9 @@ about 24 ms at best. The index takes 71 MB. To measure your own PC, run `swiftfi
 sfind -n 20 --sort size "ext:pdf dm:thisyear"
 ```
 
-`sfind --help` lists the options. It needs `swiftfind.exe` in the same folder and is fastest while Swiftfind runs.
+`sfind --help` lists the options. It needs `Finder.exe` in the same folder and is fastest while Finder runs.
 
-`swiftfind.exe` has options too:
+`Finder.exe` has options too:
 
 | Option | Does |
 | --- | --- |
@@ -167,24 +169,27 @@ sfind -n 20 --sort size "ext:pdf dm:thisyear"
 
 ## AI tools
 
-To add Swiftfind to Claude Code, use the full path to the program:
+To add Finder to Claude Code, use the full path to the program:
 
 ```powershell
-claude mcp add --scope user swiftfind -- "C:\path\to\swiftfind.exe" --mcp
+claude mcp add --scope user finder -- "C:\path\to\Finder.exe" --mcp
 ```
 
 ## Install
 
-Run `Swiftfind-Setup-x.y.z.exe` from the [newest release](https://github.com/grigals/swiftfind/releases). It installs
-for the current user and needs no administrator rights; remove it again in Windows Settings > Apps. The installer is
-not code-signed, so Windows SmartScreen may warn about it.
+Run `Finder-Setup-x.y.z.exe` from the [newest release](https://github.com/grigals/finder/releases). It installs
+for the current user and needs no administrator rights; remove it again in Windows Settings > Apps. Updating from
+Swiftfind, as it was called before, moves the program to `%LOCALAPPDATA%\Programs\Finder`. Its shortcuts and start
+with Windows carry over, and settings and the index stay in their `Swiftfind` folders. If you added it to an AI tool
+by hand, change the path there to `Finder.exe`. The installer is not code-signed, so Windows SmartScreen may warn
+about it.
 
-If Swiftfind ever crashes, it writes a short report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC; at
+If Finder ever crashes, it writes a short report to `%LOCALAPPDATA%\Swiftfind\logs`. Reports stay on your PC; at
 most 10 are kept, for up to 30 days. A report can contain file names, so check it before sharing.
 
 ## Updates
 
-Swiftfind looks for a new release once a day and only tells you. When you press **Update**, it downloads the setup,
+Finder looks for a new release once a day and only tells you. When you press **Update**, it downloads the setup,
 checks it against GitHub's SHA-256 checksum, closes, installs the new version and opens again. In Settings > Updates
 you can switch the check off or include test versions. Releases from another GitHub address are shown there but never
 installed.
@@ -198,7 +203,7 @@ cd app
 cargo build --release --locked
 ```
 
-That makes `swiftfind.exe` in `app/target/release`. It is also the installer: under a name with "setup" in it, or
+That makes `Finder.exe` in `app/target/release`. It is also the installer: under a name with "setup" in it, or
 started with `--install`, it installs itself together with `sfind.exe`, which it carries inside. Before pushing, run
 `python ..\app-standards\scripts\appkit.py check` (formatting, lints and tests, the same as CI). CI, releases and
 the rules for contributors come from [app-standards](https://github.com/grigals/app-standards).
@@ -206,7 +211,7 @@ the rules for contributors come from [app-standards](https://github.com/grigals/
 <details>
 <summary>Trying a change, pictures and releases</summary>
 
-`scripts\try.ps1` builds a branch on this PC and starts it in place of the running Swiftfind, so a change can be tried
+`scripts\try.ps1` builds a branch on this PC and starts it in place of the running Finder, so a change can be tried
 before CI runs. Give it a branch name to build that branch from GitHub in a folder of its own beside this one, and
 `-Check` to also run formatting, lints and tests. It tidies `app/target` once it grows past 8 GB.
 
@@ -226,9 +231,9 @@ publishes the installer that CI on main built, with `SHA256SUMS.txt`.
 
 ## Disclaimer
 
-Swiftfind is provided as is, without warranty of any kind. Moving duplicates to the Recycle Bin is your choice; check
-what you selected first. Swiftfind is inspired by [Everything](https://www.voidtools.com/) and is not affiliated with
-or endorsed by voidtools, Microsoft, Google or any other company.
+Finder is provided as is, without warranty of any kind. Moving duplicates to the Recycle Bin is your choice; check
+what you selected first. Finder is inspired by [Everything](https://www.voidtools.com/) and is not affiliated with
+or endorsed by voidtools, Apple, Microsoft, Google or any other company.
 
 ## Licence
 

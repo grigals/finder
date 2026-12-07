@@ -279,7 +279,7 @@ mod tests {
         let t = thumbnail(&exe, 64).unwrap();
         assert!(t.w > 0 && t.w <= 64 && t.rgba.len() == t.w * t.h * 4);
         assert!(thumbnail("C:\\nothing\\here.png", 64).is_none());
-        let f = std::env::temp_dir().join(format!("swiftfind-{}.lnk", std::process::id()));
+        let f = std::env::temp_dir().join(format!("finder-{}.lnk", std::process::id()));
         assert!(shortcut(&exe, &f.to_string_lossy()));
         assert!(std::fs::metadata(&f).unwrap().len() > 50);
         std::fs::remove_file(f).unwrap();

@@ -40,7 +40,6 @@ pub struct Results {
     pub text: String,
     pub marks: Vec<Vec<u8>>,
     pub error: Option<String>,
-    pub took: Duration,
     pub serial: u64,
 }
 
@@ -70,7 +69,6 @@ pub struct Engine {
     pub status: Mutex<Status>,
     pub found: AtomicUsize,
     pub results: Mutex<Option<Arc<Results>>>,
-    pub searching: AtomicBool,
     wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
     request: Mutex<(Option<Request>, u64)>,
     cv: Condvar,
@@ -97,7 +95,6 @@ impl Engine {
             status: Default::default(),
             found: AtomicUsize::new(0),
             results: Mutex::new(None),
-            searching: AtomicBool::new(false),
             wake: OnceLock::new(),
             request: Mutex::new((None, 0)),
             cv: Condvar::new(),
@@ -206,8 +203,6 @@ impl Engine {
             done = ticket;
             let Some(req) = req else { continue };
             let cancel = self.cancel.lock().clone();
-            self.searching.store(true, Relaxed);
-            let t = Instant::now();
             let mut q = parse(&req.text, req.opts);
             let f = parse(&req.filter, Opts::default()).root;
             if !matches!(f, Node::All) {
@@ -223,7 +218,6 @@ impl Engine {
                 let ix = self.index.read();
                 (run(&ix, &mut q, req.order, &mut cache, &cancel), ix.epoch)
             };
-            self.searching.store(false, Relaxed);
             if let Some(ids) = ids {
                 serial += 1;
                 *self.results.lock() = Some(Arc::new(Results {
@@ -232,7 +226,6 @@ impl Engine {
                     text: req.text,
                     marks: q.marks,
                     error: q.error,
-                    took: t.elapsed(),
                     serial,
                 }));
             }
@@ -974,7 +967,7 @@ mod tests {
     /// The whole loop on a real folder: scan, then live create, rename, move in and delete.
     #[test]
     fn follows_a_folder() {
-        let dir = std::env::temp_dir().join(format!("swiftfind-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("finder-live-{}", std::process::id()));
         let out = dir.with_extension("outside");
         std::fs::create_dir_all(dir.join("one/two")).unwrap();
         std::fs::create_dir_all(out.join("deep")).unwrap();
@@ -1081,9 +1074,9 @@ mod tests {
     }
 
     fn catches_up(kind: &str, named: impl Fn(&std::path::Path) -> String) {
-        let dir = std::env::var_os("SWIFTFIND_TEST_DIR")
+        let dir = std::env::var_os("FINDER_TEST_DIR")
             .map_or_else(std::env::temp_dir, Into::into)
-            .join(format!("swiftfind-restart-{kind}-{}", std::process::id()));
+            .join(format!("finder-restart-{kind}-{}", std::process::id()));
         let db = dir.with_extension("db");
         for d in ["keep", "gone/deep", "old name/in", "swap a", "swap b"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -1161,7 +1154,7 @@ mod tests {
 
     #[test]
     fn keeps_some_roots_and_reads_others() {
-        let dir = std::env::temp_dir().join(format!("swiftfind-merge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("finder-merge-{}", std::process::id()));
         let root = |n: &str| dir.join(n).to_string_lossy().into_owned();
         for n in ["a", "b", "c"] {
             std::fs::create_dir_all(dir.join(n).join("sub")).unwrap();

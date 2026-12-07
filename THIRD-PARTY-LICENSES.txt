@@ -1,6 +1,6 @@
-Third-party software in Swiftfind
+Third-party software in Finder
 
-Swiftfind is built with the packages below. Each stays under its own licence.
+Finder is built with the packages below. Each stays under its own licence.
 
 accesskit 0.25.2  (MIT OR Apache-2.0)  https://github.com/AccessKit/accesskit
 adler2 2.0.1  (0BSD OR MIT OR Apache-2.0)  https://github.com/oyvindln/adler2
@@ -160,7 +160,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Swiftfind also contains parts of the Rust standard library (MIT OR Apache-2.0, The Rust Project Developers).
+Finder also contains parts of the Rust standard library (MIT OR Apache-2.0, The Rust Project Developers).
 
 ==============================================================================
 Used by: adler2 2.0.1

@@ -45,7 +45,7 @@ Details: standards/testing.md.
 
 - Crate in `app/`. `main.rs` parses flags and starts up; `engine.rs`, `index.rs`, `mft.rs`, `journal.rs`, `walk.rs` and `query.rs` find files (no egui); `app.rs` and `app/` draw the window, `popup.rs` the quick search; `settings.rs` keeps settings; `update.rs` is the updater, `setup.rs` and `install.rs` the installer.
 - Checks: `python ../app-standards/scripts/appkit.py check`. Tests need Windows; in a Linux container `cargo clippy --target x86_64-pc-windows-msvc` checks the code.
-- The exe installs itself when its name contains "setup" or it gets `--install`; `--uninstall --silent` removes it. `sfind.exe` (the console search, `src/bin/sfind.rs`) is compiled by `build.rs` and carried inside `swiftfind.exe`. Never run `appkit.py install-test` on your own PC: it replaces the installed copy.
+- The exe installs itself when its name contains "setup" or it gets `--install`; `--uninstall --silent` removes it. `sfind.exe` (the console search, `src/bin/sfind.rs`) is compiled by `build.rs` and carried inside `Finder.exe`. Never run `appkit.py install-test` on your own PC: it replaces the installed copy.
 - `THIRD-PARTY-LICENSES.txt` is built into the exe. After changing dependencies run `appkit.py notices` and commit it.
 - Updates install only from `update::project()` (`APP_REPO`, else the repository in Cargo.toml); another repo set in Settings is shown, never installed. Keep it that way.
 - `--demo` and `--screenshot` index a few Windows folders only, save nothing and never touch the running or installed copy.

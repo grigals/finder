@@ -1,13 +1,17 @@
 [package]
-name = "swiftfind"
-version = "0.5.1"
+name = "finder"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast file and folder search for Windows"
 license = "MIT"
-repository = "https://github.com/grigals/swiftfind"
+repository = "https://github.com/grigals/finder"
 publish = false
-default-run = "swiftfind"
+default-run = "Finder"
+
+[[bin]]
+name = "Finder"
+path = "src/main.rs"
 
 # The same lints as PasteHistory, except a safety comment on every unsafe block, which comes later.
 [lints.rust]
