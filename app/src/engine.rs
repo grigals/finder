@@ -40,7 +40,6 @@ pub struct Results {
     pub text: String,
     pub marks: Vec<Vec<u8>>,
     pub error: Option<String>,
-    pub took: Duration,
     pub serial: u64,
 }
 
@@ -70,7 +69,6 @@ pub struct Engine {
     pub status: Mutex<Status>,
     pub found: AtomicUsize,
     pub results: Mutex<Option<Arc<Results>>>,
-    pub searching: AtomicBool,
     wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
     request: Mutex<(Option<Request>, u64)>,
     cv: Condvar,
@@ -97,7 +95,6 @@ impl Engine {
             status: Default::default(),
             found: AtomicUsize::new(0),
             results: Mutex::new(None),
-            searching: AtomicBool::new(false),
             wake: OnceLock::new(),
             request: Mutex::new((None, 0)),
             cv: Condvar::new(),
@@ -206,8 +203,6 @@ impl Engine {
             done = ticket;
             let Some(req) = req else { continue };
             let cancel = self.cancel.lock().clone();
-            self.searching.store(true, Relaxed);
-            let t = Instant::now();
             let mut q = parse(&req.text, req.opts);
             let f = parse(&req.filter, Opts::default()).root;
             if !matches!(f, Node::All) {
@@ -223,7 +218,6 @@ impl Engine {
                 let ix = self.index.read();
                 (run(&ix, &mut q, req.order, &mut cache, &cancel), ix.epoch)
             };
-            self.searching.store(false, Relaxed);
             if let Some(ids) = ids {
                 serial += 1;
                 *self.results.lock() = Some(Arc::new(Results {
@@ -232,7 +226,6 @@ impl Engine {
                     text: req.text,
                     marks: q.marks,
                     error: q.error,
-                    took: t.elapsed(),
                     serial,
                 }));
             }
