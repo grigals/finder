@@ -15,4 +15,4 @@ jobs:
       id-token: write
       attestations: write
     with:
-      app-name: Swiftfind
+      app-name: Finder

@@ -1,12 +1,12 @@
 <#
-Builds Swiftfind on this PC and starts it, so a change can be tried before CI runs or pictures are taken.
+Builds Finder on this PC and starts it, so a change can be tried before CI runs or pictures are taken.
 
   scripts\try.ps1                 the files in this folder, as they are now
   scripts\try.ps1 some-branch     a branch from GitHub, built in a folder of its own beside this one, so the work in
                                   this folder is left alone
   scripts\try.ps1 -Check          also formatting, lints and tests, the same as CI
 
-The new build takes over from the Swiftfind that is running. When you are done, quit it from the tray and start the
+The new build takes over from the Finder that is running. When you are done, quit it from the tray and start the
 installed one again from the Start menu.
 
 The build folder is tidied when it grows past -MaxGB (8 GB unless given).
@@ -70,7 +70,7 @@ try {
 
     Step "Building"
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    Run cargo build --locked --bin swiftfind --bin sfind
+    Run cargo build --locked --bin Finder --bin sfind
     Step ("Built in {0:n0} s" -f $timer.Elapsed.TotalSeconds)
 } finally {
     Pop-Location
@@ -97,4 +97,4 @@ if ($size -gt $MaxGB) {
 }
 
 Step "Starting"
-Start-Process (Join-Path $target "debug\swiftfind.exe") -ArgumentList "--replace"
+Start-Process (Join-Path $target "debug\Finder.exe") -ArgumentList "--replace"

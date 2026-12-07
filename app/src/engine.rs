@@ -974,7 +974,7 @@ mod tests {
     /// The whole loop on a real folder: scan, then live create, rename, move in and delete.
     #[test]
     fn follows_a_folder() {
-        let dir = std::env::temp_dir().join(format!("swiftfind-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("finder-live-{}", std::process::id()));
         let out = dir.with_extension("outside");
         std::fs::create_dir_all(dir.join("one/two")).unwrap();
         std::fs::create_dir_all(out.join("deep")).unwrap();
@@ -1081,9 +1081,9 @@ mod tests {
     }
 
     fn catches_up(kind: &str, named: impl Fn(&std::path::Path) -> String) {
-        let dir = std::env::var_os("SWIFTFIND_TEST_DIR")
+        let dir = std::env::var_os("FINDER_TEST_DIR")
             .map_or_else(std::env::temp_dir, Into::into)
-            .join(format!("swiftfind-restart-{kind}-{}", std::process::id()));
+            .join(format!("finder-restart-{kind}-{}", std::process::id()));
         let db = dir.with_extension("db");
         for d in ["keep", "gone/deep", "old name/in", "swap a", "swap b"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -1161,7 +1161,7 @@ mod tests {
 
     #[test]
     fn keeps_some_roots_and_reads_others() {
-        let dir = std::env::temp_dir().join(format!("swiftfind-merge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("finder-merge-{}", std::process::id()));
         let root = |n: &str| dir.join(n).to_string_lossy().into_owned();
         for n in ["a", "b", "c"] {
             std::fs::create_dir_all(dir.join(n).join("sub")).unwrap();

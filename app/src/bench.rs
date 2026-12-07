@@ -170,7 +170,7 @@ pub fn all(args: &crate::Args) {
         ix.memory() as f64 / 1048576.0
     );
     queries(&ix);
-    let p = std::env::temp_dir().join(format!("swiftfind-bench-{}.db", std::process::id()));
+    let p = std::env::temp_dir().join(format!("finder-bench-{}.db", std::process::id()));
     let t = Instant::now();
     let saved = ix.save(&p, "b", "").is_ok();
     let save = t.elapsed();

@@ -1,10 +1,10 @@
-//! The command line search: starts `swiftfind.exe` beside this program and passes on what it prints.
+//! The command line search: starts `Finder.exe` beside this program and passes on what it prints.
 //! A windowed program has no console of its own, so it can't do this itself.
 use std::process::{Command, Stdio, exit};
 
 fn main() {
     let exe = std::env::current_exe()
-        .map(|p| p.with_file_name("swiftfind.exe"))
+        .map(|p| p.with_file_name("Finder.exe"))
         .unwrap_or_default();
     let child = Command::new(&exe)
         .arg("--cli")
@@ -14,7 +14,7 @@ fn main() {
         .stderr(Stdio::piped())
         .spawn();
     let Ok(mut child) = child else {
-        eprintln!("swiftfind.exe must be in the same folder as this program");
+        eprintln!("Finder.exe must be in the same folder as this program");
         exit(2);
     };
     // Both were asked for as pipes above, so both are there.

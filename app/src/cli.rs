@@ -93,7 +93,7 @@ pub fn main(args: impl Iterator<Item = String>) -> i32 {
 
 fn search(o: &Options, out: &mut impl Write) -> Result<bool, String> {
     if o.version {
-        let _ = writeln!(out, "Swiftfind {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(out, "Finder {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
     if o.help || o.words.is_empty() {
@@ -184,7 +184,7 @@ mod tests {
     }
     #[test]
     fn prints_results() {
-        let d = std::env::temp_dir().join(format!("swiftfind-cli-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("finder-cli-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for k in 0..7 {
             std::fs::write(d.join(format!("file {k}.txt")), vec![b'x'; 1500 + k]).unwrap();

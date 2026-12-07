@@ -283,7 +283,7 @@ mod tests {
     #[test]
     #[ignore]
     fn moves_to_the_bin() {
-        let f = std::env::temp_dir().join(format!("swiftfind-bin-{}.htm", std::process::id()));
+        let f = std::env::temp_dir().join(format!("finder-bin-{}.htm", std::process::id()));
         let more = f.with_extension("").to_string_lossy().into_owned() + "_files";
         std::fs::write(&f, "a small file").unwrap();
         std::fs::create_dir(&more).unwrap();

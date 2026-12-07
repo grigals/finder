@@ -56,39 +56,39 @@ fn say(text: &str, kind: u32) -> i32 {
         MessageBoxW(
             std::ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("Swiftfind Setup").as_ptr(),
+            wide("Finder Setup").as_ptr(),
             kind,
         )
     }
 }
 
-const RUNNING: &str = "Swiftfind is still running. Close it and try again.";
+const RUNNING: &str = "Finder is still running. Close it and try again.";
 
 /// Puts the program and its files in `dir`. Nothing is replaced until everything is there.
 fn unpack(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let me = std::env::current_exe().map_err(|e| format!("This program: {e}"))?;
-    let exe = dir.join("swiftfind.exe");
+    let exe = dir.join("Finder.exe");
     if same_file(&me, &exe) {
         return Err("This is the installed copy. Run the setup you downloaded instead.".into());
     }
     let new = |name: &str| dir.join(format!("{name}.new"));
-    let written = std::fs::copy(&me, new("swiftfind.exe"))
+    let written = std::fs::copy(&me, new("Finder.exe"))
         .map(|_| ())
-        .map_err(|e| format!("swiftfind.exe: {e}"))
+        .map_err(|e| format!("Finder.exe: {e}"))
         .and_then(|()| {
             FILES.iter().try_for_each(|(name, data)| {
                 std::fs::write(new(name), data).map_err(|e| format!("{name}: {e}"))
             })
         })
-        .and_then(|()| put(&new("swiftfind.exe"), &exe))
+        .and_then(|()| put(&new("Finder.exe"), &exe))
         .and_then(|()| {
             FILES
                 .iter()
                 .try_for_each(|(name, _)| put(&new(name), &dir.join(name)))
         });
     if written.is_err() {
-        for name in FILES.iter().map(|(n, _)| *n).chain(["swiftfind.exe"]) {
+        for name in FILES.iter().map(|(n, _)| *n).chain(["Finder.exe"]) {
             let _ = std::fs::remove_file(new(name));
         }
     }
@@ -127,7 +127,7 @@ fn put(from: &Path, to: &Path) -> Result<(), String> {
 fn install(dir: &Path, extra: &[&str]) -> Result<(), String> {
     tray::quit_other();
     unpack(dir)?;
-    let done = Command::new(dir.join("swiftfind.exe"))
+    let done = Command::new(dir.join("Finder.exe"))
         .arg("--register")
         .args(extra)
         .status()
@@ -144,7 +144,7 @@ pub fn run(w: Wish) -> i32 {
     let fail = |m: &str| {
         if !w.silent {
             say(
-                &format!("Swiftfind could not be installed.\n\n{m}"),
+                &format!("Finder could not be installed.\n\n{m}"),
                 MB_OK | MB_ICONERROR,
             );
         }
@@ -156,8 +156,8 @@ pub fn run(w: Wish) -> i32 {
             Err(m) => fail(&m),
         };
     }
-    let Some(dir) = std::env::var_os("LOCALAPPDATA")
-        .map(|d| PathBuf::from(d).join("Programs").join("Swiftfind"))
+    let Some(dir) =
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Finder"))
     else {
         return fail("There is no folder for this person's programs.");
     };
@@ -167,11 +167,11 @@ pub fn run(w: Wish) -> i32 {
         }
         // An update started from the program: it was closed for this, so it opens again.
         if w.start {
-            let _ = Command::new(dir.join("swiftfind.exe")).spawn();
+            let _ = Command::new(dir.join("Finder.exe")).spawn();
         }
         return 0;
     }
-    let task = if dir.join("swiftfind.exe").exists() {
+    let task = if dir.join("Finder.exe").exists() || crate::install::old_install() {
         Task::Update
     } else {
         Task::Install
@@ -195,7 +195,7 @@ pub fn run(w: Wish) -> i32 {
         // Without a window of its own, Windows' plain ones have to do.
         End::NoWindow => {
             let question = format!(
-                "Install Swiftfind {} for you?\n\n{}",
+                "Install Finder {} for you?\n\n{}",
                 env!("CARGO_PKG_VERSION"),
                 dir.display()
             );
@@ -209,7 +209,7 @@ pub fn run(w: Wish) -> i32 {
         }
     };
     if open {
-        let _ = Command::new(dir.join("swiftfind.exe")).spawn();
+        let _ = Command::new(dir.join("Finder.exe")).spawn();
     }
     0
 }
@@ -224,22 +224,22 @@ mod tests {
 
     #[test]
     fn knows_when_it_is_the_installer() {
-        assert_eq!(wish("swiftfind.exe", &args(&[])), None);
-        assert_eq!(wish("swiftfind.exe", &args(&["--search", "x"])), None);
+        assert_eq!(wish("Finder.exe", &args(&[])), None);
+        assert_eq!(wish("Finder.exe", &args(&["--search", "x"])), None);
         let quiet = Wish {
             silent: true,
             start: false,
             only_to: None,
         };
         assert_eq!(
-            wish("swiftfind.exe", &args(&["--install", "--silent"])),
+            wish("Finder.exe", &args(&["--install", "--silent"])),
             Some(quiet)
         );
-        assert!(wish("Swiftfind-Setup-1.0.0.exe", &args(&[])).is_some_and(|w| !w.silent));
+        assert!(wish("Finder-Setup-1.0.0.exe", &args(&[])).is_some_and(|w| !w.silent));
         // How 0.4 and older start an update they downloaded.
         let update = wish("swiftfind-v9.0.0-setup.exe", &args(&["/S", "/START"]));
         assert!(update.is_some_and(|w| w.silent && w.start));
-        let only = wish("Swiftfind-Setup-1.0.0.exe", &args(&["/D=C:\\x"]));
+        let only = wish("Finder-Setup-1.0.0.exe", &args(&["/D=C:\\x"]));
         assert_eq!(only.and_then(|w| w.only_to), Some(PathBuf::from("C:\\x")));
         assert_eq!(
             wish("x-setup.exe", &args(&["--uninstall", "--silent"])),

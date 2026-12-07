@@ -75,7 +75,7 @@ fn write(d: &Path, what: &str, now: SystemTime) -> std::io::Result<PathBuf> {
         .as_millis();
     let p = d.join(format!("crash-{stamp}-{}.txt", std::process::id()));
     let text = format!(
-        "Swiftfind {}\nTime (unix ms): {stamp}\nAdministrator: {}\n\n{what}\n",
+        "Finder {}\nTime (unix ms): {stamp}\nAdministrator: {}\n\n{what}\n",
         env!("CARGO_PKG_VERSION"),
         crate::shell::elevated()
     );
@@ -128,8 +128,7 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new(tag: &str) -> Temp {
-            let d =
-                std::env::temp_dir().join(format!("swiftfind-crash-{tag}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("finder-crash-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             Temp(d)
@@ -152,7 +151,7 @@ mod tests {
         let t = Temp::new("write");
         let p = write(&t.0, &"é".repeat(MAX_REPORT), SystemTime::now()).unwrap();
         let text = std::fs::read_to_string(p).unwrap();
-        assert!(text.starts_with("Swiftfind ") && text.len() <= MAX_REPORT);
+        assert!(text.starts_with("Finder ") && text.len() <= MAX_REPORT);
     }
     #[test]
     fn keeps_only_the_newest() {
@@ -199,7 +198,7 @@ mod tests {
     /// Crashes on purpose, but only when started by `real_crashes_leave_reports`.
     #[test]
     fn child() {
-        match std::env::var("SWIFTFIND_TEST_CRASH").as_deref() {
+        match std::env::var("FINDER_TEST_CRASH").as_deref() {
             Ok("panic") => {
                 install();
                 panic!("made to fail");
@@ -224,7 +223,7 @@ mod tests {
             let t = Temp::new(how);
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "crash::tests::child", "--nocapture"])
-                .env("SWIFTFIND_TEST_CRASH", how)
+                .env("FINDER_TEST_CRASH", how)
                 .env("LOCALAPPDATA", &t.0)
                 .output()
                 .unwrap();

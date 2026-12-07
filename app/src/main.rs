@@ -105,15 +105,6 @@ fn pose(name: &str) -> Option<(wizard::Task, wizard::Stage)> {
     })
 }
 
-fn app_icon() -> egui::IconData {
-    const N: usize = 64;
-    egui::IconData {
-        rgba: glass::draw(N),
-        width: N as u32,
-        height: N as u32,
-    }
-}
-
 fn main() -> eframe::Result {
     // Libraries are never looked for in the current folder.
     unsafe { windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW([0u16].as_ptr()) };
@@ -228,11 +219,11 @@ fn main() -> eframe::Result {
         settings.window.unwrap_or([1120.0, 720.0])
     };
     let mut vp = egui::ViewportBuilder::default()
-        .with_title("Swiftfind")
+        .with_title("Finder")
         .with_inner_size(size)
         .with_min_inner_size([420.0, 240.0])
         .with_decorations(false)
-        .with_icon(app_icon());
+        .with_icon(theme::app_icon(64));
     if !transient && !args.new_window {
         // The quick search needs a see-through window, which takes this for the first one too.
         vp = vp.with_transparent(true);
@@ -248,7 +239,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Swiftfind",
+        "Finder",
         native,
         Box::new(move |cc| {
             Ok(Box::new(app::App::new(
