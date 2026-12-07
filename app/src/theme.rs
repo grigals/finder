@@ -841,8 +841,8 @@ mod tests {
             let icon = app_icon(n);
             assert_eq!((icon.width, icon.height), (want, want), "{n}");
             assert_eq!(icon.rgba.len(), (want * want * 4) as usize);
-            assert!(icon.rgba.chunks_exact(4).any(|p| p[3] == 255));
-            assert!(icon.rgba.chunks_exact(4).any(|p| p[3] == 0));
+            assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+            assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
         }
     }
 
