@@ -307,7 +307,10 @@ impl Settings {
         for c in &mut s.columns {
             c.width = c.width.clamp(40.0, 3000.0);
         }
-        s.update_from = crate::update::address(&s.update_from).unwrap_or(usual.update_from);
+        s.update_from = crate::update::address(&s.update_from)
+            // The project's address before the rename: still our own, so updates keep installing from it.
+            .filter(|r| !r.eq_ignore_ascii_case("grigals/swiftfind"))
+            .unwrap_or(usual.update_from);
         s.zoom = s.zoom.clamp(0.5, 3.0);
         s.clear = s.clear.min(100);
         s.text_size = s.text_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());
@@ -409,6 +412,21 @@ mod tests {
             with_folders(&["D:\\work\\a", "D:\\work", "D:\\workshop"]).roots(),
             ["D:\\work", "D:\\workshop"]
         );
+    }
+    #[test]
+    fn old_project_address_becomes_the_new_one() {
+        for old in ["grigals/swiftfind", "https://github.com/grigals/Swiftfind/"] {
+            let s = Settings {
+                update_from: old.into(),
+                ..Default::default()
+            };
+            assert_eq!(s.tidy().update_from, crate::update::project(), "{old}");
+        }
+        let other = Settings {
+            update_from: "someone/fork".into(),
+            ..Default::default()
+        };
+        assert_eq!(other.tidy().update_from, "someone/fork");
     }
     #[test]
     fn excluded_folders_become_rules() {

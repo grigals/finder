@@ -6,7 +6,7 @@ name = "Finder"
 crate = "finder"
 exe = "Finder.exe"
 installed_exe = "Finder.exe"
-repo = "grigals/swiftfind"
+repo = "grigals/finder"
 
 [check]
 feature_sets = [""]
