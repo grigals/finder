@@ -139,7 +139,7 @@ impl Pal {
             solid: of(rgb(30, 33, 44), rgb(252, 253, 255)),
             text: of(rgb(240, 243, 250), rgb(24, 29, 42)),
             dim: of(rgb(176, 183, 200), rgb(82, 91, 112)),
-            faint: of(rgb(138, 146, 166), rgb(112, 121, 142)),
+            faint: of(rgb(138, 146, 166), rgb(100, 109, 130)),
             card: of(alpha(ink, 13), Color32::from_white_alpha(150)),
             card_hover: of(alpha(ink, 24), Color32::from_white_alpha(225)),
             line: alpha(ink, if dark { 20 } else { 24 }),
@@ -818,6 +818,31 @@ mod tests {
         assert_eq!(solid(None), solid(Some(50)));
         assert!(solid(Some(100)) >= 250);
         set("#5B8CFF", None, 14);
+    }
+
+    /// Hints and small print can be read on a card: 4.5 to 1, light and dark.
+    #[test]
+    fn faint_text_is_readable() {
+        let light = |c: Color32| {
+            let f = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+        };
+        for dark in [false, true] {
+            let p = Pal::of(Look { dark, ..look() });
+            // The card lies over the window's colour.
+            let [r, g, b, a] = p.card.to_srgba_unmultiplied();
+            let on = mix(p.base, Color32::from_rgb(r, g, b), f32::from(a) / 255.0);
+            let (x, y) = (light(p.faint), light(on));
+            let ratio = (x.max(y) + 0.05) / (x.min(y) + 0.05);
+            assert!(ratio >= 4.5, "dark {dark}: {ratio}");
+        }
     }
 
     #[test]

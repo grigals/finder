@@ -256,24 +256,38 @@ pub fn progress(ui: &mut Ui, k: f32) {
 
 /// A surface for what belongs together.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    padded(ui, 12, add)
+}
+
+/// A card with `up` above and below what is in it. Rows have that room in themselves.
+fn padded<R>(ui: &mut Ui, up: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
     let p = pal();
-    Frame::new()
+    let r = Frame::new()
         .fill(p.card)
         .stroke(Stroke::new(1.0, p.line))
         .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(16, 12))
+        .inner_margin(Margin::symmetric(16, up))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
         })
-        .inner
+        .inner;
+    // With the space between items, 8 points between cards.
+    ui.add_space(2.0);
+    r
 }
 
 /// A small heading over a card.
 pub fn heading(ui: &mut Ui, text: &str) {
     let p = pal();
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(text).font(bold(&p, -1.0)).color(p.dim));
+    // 20 above, with the space between items, and 8 below.
+    ui.add_space(14.0);
+    ui.label(
+        egui::RichText::new(text)
+            .font(bold(&p, -2.0))
+            .color(p.faint),
+    );
+    ui.add_space(2.0);
 }
 
 /// A line of small print.
@@ -308,7 +322,7 @@ pub fn row(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
             .response
             .rect
     } else {
-        ui.scope(|ui| card(ui, |ui| row_words(ui, title, about, add)))
+        ui.scope(|ui| padded(ui, 0, |ui| row_words(ui, title, about, add)))
             .response
             .rect
     };
@@ -326,13 +340,14 @@ pub fn switch(ui: &mut Ui, on: &mut bool, title: &str, about: &str) -> bool {
 
 fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let p = pal();
+    // At least 56 high with a hint under the title, 44 with the title alone.
+    let high = if about.is_empty() { ROW_ALONE } else { ROW };
     ui.horizontal(|ui| {
+        ui.set_min_height(high);
         let full = ui.available_width();
-        ui.allocate_ui_with_layout(vec2(wide(full), 38.0), Layout::top_down(Align::Min), |ui| {
+        let words = Layout::top_down(Align::Min).with_main_align(Align::Center);
+        ui.allocate_ui_with_layout(vec2(wide(full), high), words, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            if about.is_empty() {
-                ui.add_space(8.0);
-            }
             ui.label(egui::RichText::new(title).font(body(&p, 0.0)).color(p.text));
             if !about.is_empty() {
                 ui.label(
@@ -345,6 +360,10 @@ fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
+
+/// How high a row is, with a hint under its title and without.
+pub const ROW: f32 = 56.0;
+pub const ROW_ALONE: f32 = 44.0;
 
 /// Marks a card whose rows share it.
 const GROUP: &str = "settings-group";
@@ -359,7 +378,7 @@ pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag()), add);
         return;
     }
-    card(ui, |ui| {
+    padded(ui, 0, |ui| {
         let tag = tag();
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag), add);
     });
