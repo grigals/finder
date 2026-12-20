@@ -648,6 +648,14 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
                 }
             }
         });
+        kit::row(
+            ui,
+            "Size",
+            "Of everything in the window, in percent",
+            |ui| {
+                kit::size_stepper(ui, &mut s.zoom);
+            },
+        );
     });
     kit::group(ui, "Glass", |ui| {
         kit::row(
@@ -677,14 +685,9 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
         });
     });
     kit::group(ui, "Text", |ui| {
-        kit::row(
-            ui,
-            "Text size",
-            "Of everything, from the search box to the results",
-            |ui| {
-                kit::stepper(ui, &mut s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
-            },
-        );
+        kit::row(ui, "Text size", "Of the list of results", |ui| {
+            kit::stepper(ui, &mut s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
+        });
     });
 }
 

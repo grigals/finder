@@ -3,7 +3,7 @@ use super::{Act, App, FILTERS, Tab, title};
 use crate::index::{ATTR_HIDDEN, Index};
 use crate::kit;
 use crate::search::SortKey;
-use crate::settings::{Column, Settings, TEXT_SIZE, TEXT_SIZES};
+use crate::settings::{Column, SIZE_LEAST, SIZE_MOST, Settings, TEXT_SIZE, TEXT_SIZES};
 use crate::shell;
 use crate::theme::{self, alpha, body, bold, pal};
 use crate::ui::{
@@ -338,8 +338,8 @@ impl App {
         let p = pal();
         let line = p.line;
         let look = Look {
-            font: body(&pal(), 0.0),
-            bold: bold(&pal(), 0.0),
+            font: body(&p, size - p.size),
+            bold: bold(&p, size - p.size),
             text: p.text,
             soft: p.dim,
             weak: p.faint,
@@ -467,7 +467,8 @@ impl App {
         if resp.contains_pointer() && !ui.ctx().any_popup_open() && self.dialog.is_none() {
             let (d, m, z) = ui.input(|i| (i.smooth_scroll_delta(), i.modifiers, i.zoom_delta()));
             if m.command {
-                self.s.zoom = (self.s.zoom * z).clamp(0.5, 3.0);
+                self.s.zoom =
+                    (self.s.zoom * z).clamp(SIZE_LEAST as f32 / 100.0, SIZE_MOST as f32 / 100.0);
             } else {
                 self.top -= (d.y / row_h) as f64;
                 self.left -= d.x;
