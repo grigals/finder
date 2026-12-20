@@ -5,7 +5,7 @@ use crate::engine::Msg;
 use crate::kit::{self, Look};
 use crate::search::SortKey;
 use crate::settings::Settings;
-use crate::theme::{self, body, bold, pal};
+use crate::theme::{self, pal};
 use crate::ui::{KEYS, SYNTAX, symbol};
 use crate::{mcp, shell, update};
 use eframe::egui::{self, Align, Layout, vec2};
@@ -338,120 +338,71 @@ impl App {
         }
     }
 
+    /// Where the update is, for the card in Settings and the banner above the list.
+    pub(super) fn update_state(&self, checked: u64, from: &str) -> kit::Update {
+        let stage = update::stage();
+        let version = |r: &update::Release| r.version.clone();
+        match (&self.news, self.looking, stage) {
+            (Some(r), _, update::Stage::Getting(share)) => kit::Update::Downloading {
+                version: version(r),
+                share,
+            },
+            (Some(r), _, update::Stage::Installing) => kit::Update::Installing {
+                version: version(r),
+            },
+            (Some(r), _, update::Stage::Ready(_)) => kit::Update::Ready {
+                version: version(r),
+            },
+            (Some(_), _, update::Stage::Failed(e)) => kit::Update::Failed(e),
+            (_, Looking::Now, _) => kit::Update::Checking,
+            (Some(r), _, _) => kit::Update::Available {
+                version: version(r),
+                can_download: r.installable(from),
+            },
+            (None, Looking::Latest, _) => kit::Update::Latest,
+            (None, Looking::Failed, _) => {
+                kit::Update::Failed("No releases could be read at that address".into())
+            }
+            (None, Looking::No, _) => kit::Update::Idle {
+                last: (checked != 0).then(|| shell::date(checked.min(u64::from(u32::MAX)) as u32)),
+            },
+        }
+    }
+
+    /// Does what the card or the banner was asked to.
+    pub(super) fn update_act(
+        &mut self,
+        ctx: &egui::Context,
+        act: kit::UpdateAct,
+        from: &str,
+        early: bool,
+    ) {
+        let wake = || {
+            let c = ctx.clone();
+            move || c.request_repaint()
+        };
+        let news = self.news.clone();
+        match (act, news) {
+            (kit::UpdateAct::Download | kit::UpdateAct::TryAgain, Some(r)) => {
+                update::fetch_setup(r, wake());
+            }
+            (kit::UpdateAct::Check | kit::UpdateAct::TryAgain, _) => {
+                self.looking = Looking::Now;
+                update::check(from, early, true, wake());
+            }
+            (kit::UpdateAct::Install, _) => update::install(wake()),
+            (kit::UpdateAct::Open, Some(r)) => update::open_page(from, &r.version),
+            _ => {}
+        }
+    }
+
     pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
         let p = pal();
-        let here = format!("Finder {VERSION}");
-        let stage = update::stage();
-        let (icon, tint, said, more) = match (&self.news, self.looking) {
-            (Some(r), _) if matches!(stage, update::Stage::Getting(_)) => (
-                symbol::DOWNLOAD,
-                p.accent_text(),
-                format!("Downloading version {}", r.version),
-                "It is checked against GitHub's checksum, then installed".into(),
-            ),
-            (Some(r), _) if stage == update::Stage::Installing => (
-                symbol::SYNC,
-                p.accent_text(),
-                format!("Installing version {}", r.version),
-                "Finder closes and opens again by itself".into(),
-            ),
-            (Some(_), _) if matches!(stage, update::Stage::Failed(_)) => (
-                symbol::WARN,
-                p.warn,
-                "The update didn't work".into(),
-                match &stage {
-                    update::Stage::Failed(e) => e.clone(),
-                    _ => String::new(),
-                },
-            ),
-            (_, Looking::Now) => (
-                symbol::SYNC,
-                p.dim,
-                "Looking for a new version".into(),
-                here,
-            ),
-            (Some(r), _) => (
-                symbol::DOWNLOAD,
-                p.accent_text(),
-                format!("Version {} is available", r.version),
-                format!("You have {VERSION}"),
-            ),
-            (None, Looking::Latest) => (
-                symbol::CHECK,
-                p.ok,
-                "You have the newest version".into(),
-                here,
-            ),
-            (None, Looking::Failed) => (
-                symbol::WARN,
-                p.warn,
-                "That didn't work".into(),
-                "No releases could be read at that address".into(),
-            ),
-            (None, Looking::No) => {
-                let more = match s.update_checked {
-                    0 => "Not checked yet".into(),
-                    t => format!(
-                        "Last checked {}",
-                        shell::date(t.min(u32::MAX as u64) as u32)
-                    ),
-                };
-                (symbol::SYNC, p.dim, here, more)
-            }
-        };
+        let state = self.update_state(s.update_checked, &s.update_from);
         kit::card(ui, |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(46.0, 46.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(r.center(), 22.0, theme::alpha(tint, 40));
-                theme::icon_at(ui, r.center(), icon, 18.0, tint);
-                ui.add_space(4.0);
-                let room = (ui.available_width() - 150.0).max(100.0);
-                ui.allocate_ui_with_layout(vec2(room, 46.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(room);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add_space(3.0);
-                    ui.label(egui::RichText::new(said).font(bold(&pal(), 2.0)));
-                    ui.label(egui::RichText::new(more).font(body(&pal(), -2.0)).weak());
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.looking == Looking::Now {
-                        ui.spinner();
-                    } else if let Some(r) = &self.news {
-                        match stage {
-                            update::Stage::Getting(share) => {
-                                let bar = egui::ProgressBar::new(share)
-                                    .desired_width(130.0)
-                                    .show_percentage();
-                                ui.add(bar);
-                            }
-                            update::Stage::Installing => {
-                                ui.spinner();
-                            }
-                            _ if r.installable(&s.update_from) => {
-                                let ctx = ui.ctx().clone();
-                                if kit::button(ui, symbol::DOWNLOAD, "Update", Look::Primary, true)
-                                {
-                                    update::install(r.clone(), move || ctx.request_repaint());
-                                }
-                            }
-                            _ => {
-                                if kit::button(ui, symbol::OPEN, "Open", Look::Primary, true) {
-                                    update::open_page(&s.update_from, &r.version);
-                                }
-                            }
-                        }
-                    } else if kit::button(ui, symbol::SYNC, "Check now", Look::Primary, true) {
-                        self.looking = Looking::Now;
-                        let c = ui.ctx().clone();
-                        update::check(&s.update_from, s.update_early, true, move || {
-                            c.request_repaint()
-                        });
-                    }
-                });
-            });
-            ui.add_space(8.0);
+            if let Some(act) = kit::update_card(ui, "Finder", VERSION, &state, false) {
+                self.update_act(&ui.ctx().clone(), act, &s.update_from, s.update_early);
+            }
         });
         let before = (s.update_early, s.update_from.clone());
         kit::group(ui, "", |ui| {

@@ -430,9 +430,213 @@ pub fn matches(query: &str, texts: &[&str]) -> bool {
     !words.is_empty() && words.iter().all(|w| all.contains(w.as_str()))
 }
 
+// ---------------------------------------------------------------- updates
+
+/// Where an update is, as the card and the banner tell it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Update {
+    /// Not looked for in this run; when it last was, if ever.
+    Idle {
+        last: Option<String>,
+    },
+    Checking,
+    Latest,
+    Available {
+        version: String,
+        can_download: bool,
+    },
+    Downloading {
+        version: String,
+        share: f32,
+    },
+    Installing {
+        version: String,
+    },
+    Ready {
+        version: String,
+    },
+    Failed(String),
+}
+
+/// What the person chose on the card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UpdateAct {
+    Check,
+    Download,
+    Install,
+    TryAgain,
+    /// For a release that can't be installed from here.
+    Open,
+}
+
+impl Update {
+    /// The title and the line under it.
+    pub fn words(&self, app: &str, current: &str) -> (String, String) {
+        let here = format!("{app} {current}");
+        match self {
+            Update::Idle { last: None } => ("Not checked yet".into(), here),
+            Update::Idle { last: Some(t) } => (format!("Last checked {t}"), here),
+            Update::Checking => ("Checking\u{2026}".into(), String::new()),
+            Update::Latest => ("You have the newest version".into(), here),
+            Update::Available { version, .. } => (
+                format!("{version} is available"),
+                format!("You have {here}"),
+            ),
+            Update::Downloading { version, .. } => {
+                (format!("Downloading {version}"), String::new())
+            }
+            Update::Installing { version } => (
+                format!("Installing {version}"),
+                format!("{app} closes and opens again by itself"),
+            ),
+            Update::Ready { version } => (
+                format!("{version} is ready"),
+                format!("Or it installs when you close {app}"),
+            ),
+            Update::Failed(e) => ("That didn't work".into(), e.clone()),
+        }
+    }
+
+    /// The symbol and the colour of the medal.
+    fn medal(&self) -> (&'static str, Color32) {
+        let p = pal();
+        match self {
+            Update::Latest => (symbol::CHECK, p.ok),
+            Update::Available { .. }
+            | Update::Downloading { .. }
+            | Update::Installing { .. }
+            | Update::Ready { .. } => (symbol::DOWNLOAD, p.accent_text()),
+            Update::Failed(_) => (symbol::WARN, p.warn),
+            Update::Idle { .. } | Update::Checking => (symbol::SYNC, p.dim),
+        }
+    }
+
+    /// The one button, and what it does; none while something is going on.
+    fn button(&self) -> Option<(&'static str, &'static str, UpdateAct)> {
+        match self {
+            Update::Idle { .. } | Update::Latest => {
+                Some((symbol::SYNC, "Check now", UpdateAct::Check))
+            }
+            Update::Available {
+                can_download: true, ..
+            } => Some((symbol::DOWNLOAD, "Download", UpdateAct::Download)),
+            Update::Available { .. } => Some((symbol::OPEN, "Open", UpdateAct::Open)),
+            Update::Ready { .. } => Some((symbol::SYNC, "Install now", UpdateAct::Install)),
+            Update::Failed(_) => Some((symbol::SYNC, "Try again", UpdateAct::TryAgain)),
+            Update::Checking | Update::Downloading { .. } | Update::Installing { .. } => None,
+        }
+    }
+}
+
+/// A round mark with a symbol in it.
+pub fn medal(ui: &mut Ui, size: f32, icon: &str, colour: Color32) {
+    let (r, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    ui.painter()
+        .circle_filled(r.center(), size / 2.0, alpha(colour, 40));
+    icon_at(ui, r.center(), icon, size * 0.42, colour);
+}
+
+/// The state of an update, in the same words, medal and button in every app: the medal, a title with a line under
+/// it, the button on the right and, while it downloads, the bar. The card is 42 points high at the medal; `banner`
+/// makes it smaller for a bar above a page. The person's choice, if any.
+pub fn update_card(
+    ui: &mut Ui,
+    app: &str,
+    current: &str,
+    state: &Update,
+    banner: bool,
+) -> Option<UpdateAct> {
+    let p = pal();
+    let (title, line) = state.words(app, current);
+    let (icon, colour) = state.medal();
+    let size = if banner { 32.0 } else { 42.0 };
+    let mut act = None;
+    ui.horizontal(|ui| {
+        medal(ui, size, icon, colour);
+        let room = if state.button().is_some() { 190.0 } else { 0.0 };
+        ui.allocate_ui_with_layout(
+            vec2((ui.available_width() - room).max(160.0), size),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                if line.is_empty() {
+                    ui.add_space(size / 2.0 - 11.0);
+                }
+                ui.label(egui::RichText::new(title).font(bold(&p, 2.0)).color(p.text));
+                if !line.is_empty() {
+                    ui.label(
+                        egui::RichText::new(line)
+                            .font(body(&p, -2.0))
+                            .color(p.faint),
+                    );
+                }
+            },
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some((icon, word, what)) = state.button()
+                && button(ui, icon, word, Look::Primary, true)
+            {
+                act = Some(what);
+            }
+        });
+    });
+    if let Update::Downloading { share, .. } = state {
+        ui.add_space(6.0);
+        progress(ui, *share);
+    }
+    act
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The words every app uses for an update.
+    #[test]
+    fn updates_are_told_in_the_same_words() {
+        let say = |u: Update| u.words("Finder", "0.6.0");
+        let two = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            say(Update::Idle { last: None }),
+            two("Not checked yet", "Finder 0.6.0")
+        );
+        assert_eq!(say(Update::Checking), two("Checking\u{2026}", ""));
+        assert_eq!(
+            say(Update::Latest),
+            two("You have the newest version", "Finder 0.6.0")
+        );
+        let v = |s: &str| s.to_string();
+        let up = Update::Available {
+            version: v("0.7.0"),
+            can_download: true,
+        };
+        assert_eq!(
+            say(up.clone()),
+            two("0.7.0 is available", "You have Finder 0.6.0")
+        );
+        assert_eq!(
+            say(Update::Downloading {
+                version: v("0.7.0"),
+                share: 0.5
+            }),
+            two("Downloading 0.7.0", "")
+        );
+        let ready = Update::Ready {
+            version: v("0.7.0"),
+        };
+        assert_eq!(
+            say(ready.clone()),
+            two("0.7.0 is ready", "Or it installs when you close Finder")
+        );
+        let failed = Update::Failed(v("No network"));
+        assert_eq!(say(failed.clone()), two("That didn't work", "No network"));
+        let act = |u: &Update| u.button().map(|b| (b.1, b.2));
+        assert_eq!(act(&Update::Latest), Some(("Check now", UpdateAct::Check)));
+        assert_eq!(act(&up), Some(("Download", UpdateAct::Download)));
+        assert_eq!(act(&ready), Some(("Install now", UpdateAct::Install)));
+        assert_eq!(act(&failed), Some(("Try again", UpdateAct::TryAgain)));
+        assert_eq!(act(&Update::Checking), None);
+    }
 
     #[test]
     fn every_word_has_to_be_there() {

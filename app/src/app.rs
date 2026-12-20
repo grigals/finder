@@ -1293,6 +1293,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save();
+        update::install_on_close();
         tray::stop();
         self.e.quit();
     }
