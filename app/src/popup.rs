@@ -646,9 +646,9 @@ fn best(
     let shown = RESULTS.load(SeqCst);
     // Some are dropped again below, as the same as an app.
     let keep = shown + 2 * apps.len();
-    let word = q.marks.first().cloned().unwrap_or_default();
+    let marks = &q.marks;
     // The smallest is the best; the position keeps name order among equals.
-    let rank = |i: u32| score(ix, i, &typed, &word);
+    let rank = |i: u32| score(ix, i, &typed, marks);
     let mut top: Vec<(i64, usize, u32)> = ids
         .par_iter()
         .enumerate()
@@ -718,21 +718,30 @@ fn best(
 }
 
 /// How far an entry is from what someone most likely means; lower is better.
-fn score(ix: &Index, i: u32, typed: &[u8], word: &[u8]) -> i64 {
+fn score(ix: &Index, i: u32, typed: &[u8], marks: &[Vec<u8>]) -> i64 {
+    let word: &[u8] = marks.first().map_or(&[][..], |m| m.as_slice());
     let name = ix.fold(i);
     let stem = match name.len() - ix.ext(i).len() {
         n if !ix.is_dir(i) && n > 1 && n < name.len() => &name[..n - 1],
         _ => name,
     };
+    let at_word = |w: &[u8]| {
+        memchr::memmem::find_iter(name, w).any(|k| {
+            k == 0 || (!name[k - 1].is_ascii_alphanumeric() && name[k - 1] < 0x80)
+        })
+    };
+    let multi = marks.len() > 1;
     let mut s = if name == typed || stem == typed {
         0
+    } else if multi && !typed.is_empty() && memchr::memmem::find(name, typed).is_some() {
+        // The words together, as typed, beat the same words scattered about.
+        if name.starts_with(typed) { 400 } else { 600 }
     } else if !word.is_empty() && name.starts_with(word) {
         1000
-    } else if !word.is_empty()
-        && memchr::memmem::find_iter(name, word)
-            .any(|k| k > 0 && !name[k - 1].is_ascii_alphanumeric() && name[k - 1] < 0x80)
-    {
+    } else if !marks.is_empty() && marks.iter().all(|m| at_word(m)) {
         2000
+    } else if !marks.is_empty() && marks.iter().any(|m| at_word(m)) {
+        2500
     } else {
         3000
     };
