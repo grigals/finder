@@ -135,7 +135,7 @@ impl App {
         .filter(|(_, f)| f.0)
         .map(|(k, f)| (k, f.1, f.2))
         .collect();
-        let p = pal(ui);
+        let p = pal();
         let id = ui.scope_id().with("search box");
         let focused = ui.memory(|m| m.has_focus(id));
         theme::well(ui, pill, focused);
@@ -231,7 +231,7 @@ impl App {
                 self.notice = None;
             }
             if let Some(err) = self.res.as_ref().and_then(|r| r.error.clone()) {
-                ui.colored_label(pal(ui).danger, err);
+                ui.colored_label(pal().danger, err);
                 return;
             }
             let found = shell::thousands(self.e.found.load(Relaxed) as u64);
@@ -243,7 +243,7 @@ impl App {
             }
             let n = self.count();
             ui.style_mut().override_font_id = Some(FontId::proportional(12.5));
-            ui.visuals_mut().override_text_color = Some(pal(ui).dim);
+            ui.visuals_mut().override_text_color = Some(pal().dim);
             ui.label(if n == 1 {
                 "1 object".to_string()
             } else {
@@ -282,7 +282,7 @@ impl App {
         let Some(r) = self.news.clone() else { return };
         let stage = crate::update::stage();
         egui::Frame::new()
-            .fill(pal(ui).soft())
+            .fill(pal().soft())
             .corner_radius(10.0)
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
@@ -303,7 +303,7 @@ impl App {
                     }
                     _ => {
                         if let crate::update::Stage::Failed(e) = &stage {
-                            ui.colored_label(pal(ui).warn, e);
+                            ui.colored_label(pal().warn, e);
                         } else {
                             ui.label(format!("Finder {} is available.", r.version));
                         }
@@ -332,7 +332,7 @@ impl App {
             return;
         }
         let ctx = ui.ctx().clone();
-        egui::Frame::new().fill(pal(ui).soft()).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
+        egui::Frame::new().fill(pal().soft()).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("Indexing took {} seconds. As administrator, NTFS drives are indexed much faster.", took.as_secs()));
                 if ui.button("Restart as administrator").clicked() {
@@ -351,7 +351,7 @@ impl App {
         let full = card.shrink(1.0);
         let size = self.s.text_size as f32;
         let row_h = size + if self.s.compact { 10.0 } else { 20.0 };
-        let p = pal(ui);
+        let p = pal();
         let line = p.line;
         let look = Look {
             font: FontId::proportional(size),

@@ -19,7 +19,7 @@ pub fn menu_item(ui: &mut egui::Ui, icon: &str, text: &str, key: &str) -> bool {
     let tint = if icon.is_empty() {
         Color32::TRANSPARENT
     } else {
-        crate::theme::pal(ui).dim
+        crate::theme::pal().dim
     };
     let glyph = egui::RichText::new(if icon.is_empty() { symbol::OPEN } else { icon })
         .font(icon_font(14.0))
@@ -204,8 +204,8 @@ pub fn export_text(ix: &Index, ids: &[u32], kind: &str) -> String {
     out
 }
 
-pub fn accent(ui: &egui::Ui) -> Color32 {
-    crate::theme::pal(ui).accent
+pub fn accent() -> Color32 {
+    crate::theme::pal().accent
 }
 
 /// Black on light and white on dark, as faint as asked for.
@@ -244,11 +244,11 @@ pub fn paint_button(
     };
     ui.painter().rect_filled(r, 8.0, shade(ui, a));
     let c = if on {
-        accent(ui)
+        accent()
     } else if resp.hovered() {
         ui.visuals().text_color()
     } else {
-        crate::theme::pal(ui).dim
+        crate::theme::pal().dim
     };
     ui.painter().text(
         r.center(),

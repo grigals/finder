@@ -6,9 +6,10 @@ use crate::duplicates::{
     At, Copy, Group, Keep, Outcome, Progress, Report, Want, choose, extensions, find, remove, tidy,
     usable,
 };
+use crate::kit::Look;
 use crate::preview::{Item, Preview};
 use crate::query::{AUDIO, DOC, EXE, PIC, VIDEO, ZIP};
-use crate::theme::{self, Look, bold, pal};
+use crate::theme::{self, bold, pal};
 use crate::ui::{accent, compact_menu, icon_font, menu_item, paint_button, shade, symbol};
 use crate::{recycle, shell};
 use eframe::egui::{
@@ -365,7 +366,7 @@ impl Page {
                 });
                 ui.add_space(6.0);
                 if let Some(w) = &self.wrong {
-                    ui.colored_label(pal(ui).danger, w);
+                    ui.colored_label(pal().danger, w);
                 }
                 if ui.horizontal(|ui| primary(ui, symbol::SEARCH, "Scan", true)).inner {
                     let ctx = ui.ctx().clone();
@@ -413,7 +414,7 @@ impl Page {
             if let Some(s) = share {
                 let bar = egui::ProgressBar::new(s.clamp(0.0, 1.0))
                     .desired_height(6.0)
-                    .fill(accent(ui));
+                    .fill(accent());
                 ui.add(bar);
                 ui.add_space(4.0);
             }
@@ -450,7 +451,7 @@ impl Page {
 
     fn tools(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if theme::button(ui, symbol::SEARCH, "New scan", Look::Quiet, true) {
+            if theme::button(ui, symbol::SEARCH, "New scan", Look::Secondary, true) {
                 self.now = Now::Asking;
             }
             let any = !self.report.groups.is_empty();
@@ -557,7 +558,7 @@ impl Page {
             se: low,
             ..CornerRadius::ZERO
         };
-        ui.painter().rect_filled(r, round, surface(ui));
+        ui.painter().rect_filled(r, round, surface());
         if self.selected == Some(at) {
             ui.painter().rect_filled(r, round, shade(ui, 18));
         } else if resp.hovered() {
@@ -569,13 +570,13 @@ impl Page {
         t.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &c.path));
         let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
         if on {
-            p.rect_filled(tick, 4.0, accent(ui));
+            p.rect_filled(tick, 4.0, accent());
             let a = tick.min;
             let points = vec![a + vec2(4.0, 9.5), a + vec2(7.5, 13.0), a + vec2(14.0, 5.5)];
-            p.line(points, (1.8, on_accent(ui)));
+            p.line(points, (1.8, on_accent()));
         } else {
             let edge = if t.hovered() || t.has_focus() {
-                accent(ui)
+                accent()
             } else {
                 shade(ui, 130)
             };
@@ -598,7 +599,7 @@ impl Page {
                 Align2::RIGHT_CENTER,
                 "May be needed here",
                 FontId::proportional(12.0),
-                caution(ui),
+                caution(),
             );
             right = w.left() - 16.0;
         }
@@ -746,8 +747,8 @@ impl Page {
                 .exact_size(280.0)
                 .show(ui, |ui| {
                     egui::Frame::new()
-                        .fill(surface(ui))
-                        .stroke((1.0, pal(ui).line))
+                        .fill(surface())
+                        .stroke((1.0, pal().line))
                         .corner_radius(12.0)
                         .inner_margin(12.0)
                         .show(ui, |ui| {
@@ -793,7 +794,7 @@ impl Page {
             if !whole.is_empty() {
                 ui.add_space(4.0);
                 ui.colored_label(
-                    pal(ui).danger,
+                    pal().danger,
                     format!(
                         "No copy is left of {}: you selected all {}.",
                         files(whole.len()),
@@ -810,7 +811,7 @@ impl Page {
             if delicate > 0 {
                 ui.add_space(4.0);
                 ui.colored_label(
-                    caution(ui),
+                    caution(),
                     format!(
                         "{} in program, system or project folders. Programs may stop working without them.",
                         files(delicate)
@@ -821,7 +822,7 @@ impl Page {
             ui.horizontal(|ui| {
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
                 go = primary(ui, symbol::BIN, "Move to Recycle Bin", true) || enter;
-                no = theme::button(ui, "", "Cancel", Look::Quiet, true);
+                no = theme::button(ui, "", "Cancel", Look::Secondary, true);
             });
         });
         if go || no || !open {
@@ -851,14 +852,14 @@ impl Page {
             ));
             ui.add_space(4.0);
             ui.colored_label(
-                pal(ui).danger,
+                pal().danger,
                 "Only do this for a file you don't need at all.",
             );
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
                 go = primary(ui, "", "Select all copies", true) || enter;
-                no = theme::button(ui, "", "Cancel", Look::Quiet, true);
+                no = theme::button(ui, "", "Cancel", Look::Secondary, true);
             });
         });
         if go {
@@ -908,7 +909,7 @@ impl Page {
             ui.horizontal(|ui| {
                 let some = !self.pattern.trim().is_empty();
                 go |= primary(ui, "", "Select", some);
-                no = theme::button(ui, "", "Cancel", Look::Quiet, true);
+                no = theme::button(ui, "", "Cancel", Look::Secondary, true);
             });
         });
         if go && !self.pattern.trim().is_empty() {
@@ -932,7 +933,7 @@ impl Page {
             ..CornerRadius::ZERO
         };
         let p = ui.painter();
-        p.rect_filled(r, round, surface(ui));
+        p.rect_filled(r, round, surface());
         p.rect_filled(r, round, shade(ui, 8));
         let weak = ui.visuals().weak_text_color();
         let y = r.center().y;
@@ -980,16 +981,16 @@ impl Page {
     }
 }
 
-fn surface(ui: &egui::Ui) -> Color32 {
-    pal(ui).card
+fn surface() -> Color32 {
+    pal().card
 }
 
-fn caution(ui: &egui::Ui) -> Color32 {
-    pal(ui).warn
+fn caution() -> Color32 {
+    pal().warn
 }
 
-fn on_accent(ui: &egui::Ui) -> Color32 {
-    pal(ui).on_accent()
+fn on_accent() -> Color32 {
+    pal().on_accent()
 }
 
 /// The button that does what the page is for.
@@ -1005,7 +1006,7 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let beside = self.side(ui);
-        let frame = self.paper(ui, beside).inner_margin(PAGE);
+        let frame = self.paper(beside).inner_margin(PAGE);
         let page = &mut self.duplicates;
         page.receive(&ctx);
         let esc = !ctx.any_popup_open() && ui.input(|i| i.key_pressed(Key::Escape));
