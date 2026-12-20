@@ -692,8 +692,9 @@ pub fn side_panel(id: &'static str, narrow: bool) -> egui::Panel {
         .show_separator_line(false)
 }
 
-/// Makes the list at the side wide or narrow; not there when only one of them is possible.
-pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32) {
+/// Makes the list at the side wide or narrow; not there when only one of them is possible. With words, `title` stands
+/// next to it, as long as the list is wide.
+pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32, title: &str) {
     if room < SIDE_WORDS {
         return;
     }
@@ -702,18 +703,29 @@ pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32) {
     } else {
         "Collapse to symbols"
     };
-    let (r, resp) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
-    mark_button(&resp, tip);
-    let p = pal();
-    let hot = resp.hovered() || resp.has_focus();
-    if hot {
-        ui.painter().rect_filled(r, 8.0, p.card_hover);
-    }
-    let c = if hot { p.text } else { p.dim };
-    icon_at(ui, r.center(), symbol::LIST, 15.0, c);
-    if resp.on_hover_text(tip).clicked() {
-        *narrow = !*narrow;
-    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (r, resp) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
+        mark_button(&resp, tip);
+        let p = pal();
+        let hot = resp.hovered() || resp.has_focus();
+        if hot {
+            ui.painter().rect_filled(r, 8.0, p.card_hover);
+        }
+        let c = if hot { p.text } else { p.dim };
+        icon_at(ui, r.center(), symbol::LIST, 15.0, c);
+        if resp.on_hover_text(tip).clicked() {
+            *narrow = !*narrow;
+        }
+        if !title.is_empty() && !*narrow {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(title)
+                    .font(bold(&p, -1.0))
+                    .color(p.text),
+            );
+        }
+    });
 }
 
 /// Whether a list is too narrow for words.
