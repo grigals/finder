@@ -190,6 +190,30 @@ pub(super) const PAGE: egui::Margin = egui::Margin {
     bottom: 12,
 };
 
+/// The widest a page of settings gets.
+const COLUMN: f32 = 720.0;
+/// The least room left empty at each side of the column when the window is narrow.
+const MARGIN: f32 = 32.0;
+
+/// Where the column goes in `room`: in the middle, as wide as `COLUMN` but with `MARGIN` at each side.
+fn column_rect(room: egui::Rect) -> egui::Rect {
+    let wide = COLUMN.min((room.width() - 2.0 * MARGIN).max(1.0));
+    let left = room.left() + (room.width() - wide) / 2.0;
+    egui::Rect::from_min_size(
+        egui::pos2(left, room.top()),
+        egui::vec2(wide, room.height()),
+    )
+}
+
+/// Puts what `add` draws in the column.
+fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let rect = column_rect(ui.available_rect_before_wrap());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_width(rect.width());
+        add(ui);
+    });
+}
+
 impl App {
     /// Shown instead of the search while the options are open. True when it was.
     pub(super) fn options(&mut self, ui: &mut egui::Ui) -> bool {
@@ -230,9 +254,22 @@ impl App {
                 }
             });
         }
-        egui::CentralPanel::default()
-            .frame(self.paper(wide).inner_margin(PAGE))
-            .show(ui, |ui| {
+        let panel = self
+            .paper(wide)
+            .outer_margin(egui::Margin {
+                left: if wide { 4 } else { 12 },
+                right: 12,
+                top: 12,
+                bottom: 12,
+            })
+            .inner_margin(egui::Margin {
+                left: 0,
+                right: 0,
+                top: 16,
+                bottom: 12,
+            });
+        egui::CentralPanel::default().frame(panel).show(ui, |ui| {
+            column(ui, |ui| {
                 if !wide {
                     ui.horizontal_wrapped(|ui| {
                         leave |= back(ui);
@@ -261,11 +298,9 @@ impl App {
                 egui::ScrollArea::vertical()
                     .id_salt(name)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_max_width(ui.available_width().min(760.0));
-                        self.show_page(ui, page.tab, &mut s, &mut page);
-                    });
+                    .show(ui, |ui| self.show_page(ui, page.tab, &mut s, &mut page));
             });
+        });
         if let Some(t) = page.next.take() {
             page.go(t);
         }
@@ -572,7 +607,6 @@ impl App {
             .id_salt("findings")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(760.0));
                 kit::group(ui, "", |ui| {
                     for (t, name, f) in &hits {
                         let place = if f.group.is_empty() {
@@ -718,6 +752,18 @@ fn reset(s: &Settings) -> Settings {
 mod tests {
     use super::*;
     use crate::settings::Settings;
+
+    /// The column is in the middle, at most 720 wide, and keeps 32 free at each side in a narrow window.
+    #[test]
+    fn the_column_is_centred() {
+        let room = |w: f32| egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(w, 500.0));
+        let wide = column_rect(room(1200.0));
+        assert_eq!(wide.width(), 720.0);
+        assert_eq!(wide.left() - 100.0, 1200.0 - wide.right() + 100.0);
+        let narrow = column_rect(room(500.0));
+        assert_eq!(narrow.left() - 100.0, 32.0);
+        assert_eq!(narrow.width(), 436.0);
+    }
 
     /// Every page has something to find, and none is there twice.
     #[test]
