@@ -726,9 +726,8 @@ fn score(ix: &Index, i: u32, typed: &[u8], marks: &[Vec<u8>]) -> i64 {
         _ => name,
     };
     let at_word = |w: &[u8]| {
-        memchr::memmem::find_iter(name, w).any(|k| {
-            k == 0 || (!name[k - 1].is_ascii_alphanumeric() && name[k - 1] < 0x80)
-        })
+        memchr::memmem::find_iter(name, w)
+            .any(|k| k == 0 || (!name[k - 1].is_ascii_alphanumeric() && name[k - 1] < 0x80))
     };
     let multi = marks.len() > 1;
     let mut s = if name == typed || stem == typed {
