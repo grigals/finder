@@ -1,6 +1,7 @@
 //! The search box, result list and status bar.
 use super::{Act, App, FILTERS, Tab, title};
 use crate::index::{ATTR_HIDDEN, Index};
+use crate::kit;
 use crate::search::SortKey;
 use crate::settings::{Column, Settings, TEXT_SIZE, TEXT_SIZES};
 use crate::shell;
@@ -20,22 +21,6 @@ const HEAD: f32 = 34.0;
 const BAR: f32 = 14.0;
 /// Between a column's edge and what it shows.
 const PAD: f32 = 12.0;
-
-/// Smaller and larger, laid out from the right; the number puts the usual size back.
-pub(super) fn text_size(ui: &mut egui::Ui, n: &mut u8) {
-    ui.spacing_mut().item_spacing.x = 4.0;
-    let was = *n;
-    let mut step = |ui: &mut egui::Ui, t: &str, tip: &str, to: u8| {
-        let on = TEXT_SIZES.contains(&to);
-        let b = egui::Button::new(t).min_size(Vec2::splat(30.0));
-        if ui.add_enabled(on, b).on_hover_text(tip).clicked() {
-            *n = to;
-        }
-    };
-    step(ui, "+", "Larger text", was + 1);
-    step(ui, &was.to_string(), "Back to the usual size", TEXT_SIZE);
-    step(ui, "\u{2212}", "Smaller text", was - 1);
-}
 
 /// How wide to show each column: the paths, then the names, give way where not everything fits.
 fn widths(columns: &[Column], room: f32) -> Vec<f32> {
@@ -104,12 +89,14 @@ impl App {
             .show(|ui| {
                 ui.set_width(250.0);
                 row(ui, "Compact rows", |ui| {
-                    theme::toggle(ui, &mut self.s.compact, "Compact rows");
+                    kit::toggle(ui, &mut self.s.compact, "Compact rows");
                 });
                 row(ui, "Striped rows", |ui| {
-                    theme::toggle(ui, &mut self.s.stripes, "Striped rows");
+                    kit::toggle(ui, &mut self.s.stripes, "Striped rows");
                 });
-                row(ui, "Text size", |ui| text_size(ui, &mut self.s.text_size));
+                row(ui, "Text size", |ui| {
+                    kit::stepper(ui, &mut self.s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
+                });
                 fn row(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
                     ui.horizontal(|ui| {
                         ui.set_min_height(38.0);
@@ -138,7 +125,7 @@ impl App {
         let p = pal();
         let id = ui.scope_id().with("search box");
         let focused = ui.memory(|m| m.has_focus(id));
-        theme::well(ui, pill, focused);
+        kit::well(ui, pill, focused);
         let tint = if focused { p.accent } else { p.faint };
         let at = pos2(pill.left() + 20.0, pill.center().y);
         theme::icon_at(ui, at, symbol::SEARCH, 14.0, tint);
@@ -283,7 +270,7 @@ impl App {
         let stage = crate::update::stage();
         egui::Frame::new()
             .fill(pal().soft())
-            .corner_radius(10.0)
+            .corner_radius(12.0)
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| match &stage {
@@ -332,7 +319,7 @@ impl App {
             return;
         }
         let ctx = ui.ctx().clone();
-        egui::Frame::new().fill(pal().soft()).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
+        egui::Frame::new().fill(pal().soft()).corner_radius(12.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("Indexing took {} seconds. As administrator, NTFS drives are indexed much faster.", took.as_secs()));
                 if ui.button("Restart as administrator").clicked() {
@@ -398,7 +385,7 @@ impl App {
                 Sense::click(),
             );
             if r.hovered() {
-                hp.rect_filled(cell.shrink2(vec2(3.0, 4.0)), 7.0, p.card_hover);
+                hp.rect_filled(cell.shrink2(vec2(3.0, 4.0)), 8.0, p.card_hover);
             }
             if r.clicked() {
                 self.sort_by(key);
@@ -643,11 +630,11 @@ impl App {
                 let chosen = self.sel.contains(&id);
                 let inset = rr.shrink2(vec2(4.0, 1.0));
                 if chosen {
-                    bp.rect_filled(inset, 9.0, p.soft());
+                    bp.rect_filled(inset, 8.0, p.soft());
                 } else if hover == Some(row) {
-                    bp.rect_filled(inset, 9.0, p.card_hover);
+                    bp.rect_filled(inset, 8.0, p.card_hover);
                 } else if self.s.stripes && row % 2 == 1 {
-                    bp.rect_filled(inset, 9.0, shade(ui, 5));
+                    bp.rect_filled(inset, 8.0, shade(ui, 5));
                 }
                 if chosen && row == self.cursor && self.list_focus {
                     let edge = alpha(p.accent, 150);

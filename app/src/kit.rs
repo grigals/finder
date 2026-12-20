@@ -1,8 +1,473 @@
-//! The kit shared by the grigals apps. Source of truth: paste-history ui.rs kit. Change there first.
+//! The widgets the grigals apps share: buttons, switches, cards and rows, and the search over the rows of Settings.
+//!
+//! Source of truth: paste-history ui.rs kit. Change there first.
+use crate::theme::{self, alpha, body, bold, icon_at, mix, pal, wide};
+use crate::ui::{icon_button, symbol};
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, CursorIcon, Frame, Layout, Margin, Rect, Response, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
+};
+use std::ops::RangeInclusive;
 
 /// How a button looks: the one thing to press, or one of the others.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Look {
     Primary,
     Secondary,
+}
+
+/// A button with words, and a symbol unless it is empty.
+pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Look, on: bool) -> bool {
+    let p = pal();
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), bold(&p, 0.0), Color32::PLACEHOLDER);
+    let iw = if icon.is_empty() { 0.0 } else { 23.0 };
+    let sense = if on { Sense::click() } else { Sense::hover() };
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + iw + 28.0, 34.0), sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, label));
+    let on = on && ui.is_enabled();
+    let hot = on && (resp.hovered() || resp.has_focus());
+    let (fill, fg, line) = match look {
+        Look::Primary if hot => (mix(p.accent, Color32::WHITE, 0.14), p.on_accent(), p.accent),
+        Look::Primary => (p.accent, p.on_accent(), Color32::from_white_alpha(46)),
+        Look::Secondary if hot => (p.card_hover, p.text, alpha(p.accent, 120)),
+        Look::Secondary => (p.card, p.text, p.line),
+    };
+    let fade = if on { 1.0 } else { 0.45 };
+    let fg = fg.gamma_multiply(fade);
+    ui.painter().rect(
+        r,
+        8.0,
+        fill.gamma_multiply(fade),
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
+    let mut x = r.left() + 14.0;
+    if !icon.is_empty() {
+        icon_at(ui, pos2(x + 7.0, r.center().y), icon, 14.0, fg);
+        x += iw;
+    }
+    ui.painter()
+        .galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
+    resp.clicked()
+}
+
+/// A slider with its number, in the colours of the kit. `true` when it was moved.
+pub fn slider<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    value: &mut N,
+    range: RangeInclusive<N>,
+    suffix: &str,
+) -> bool {
+    let p = pal();
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = 130.0;
+        let v = ui.visuals_mut();
+        v.selection.bg_fill = p.accent;
+        for x in [
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+        ] {
+            x.bg_fill = mix(p.solid, p.text, 0.14);
+            x.fg_stroke = Stroke::new(2.0, p.accent);
+        }
+        ui.add(egui::Slider::new(value, range).suffix(suffix))
+            .changed()
+    })
+    .inner
+}
+
+pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let p = pal();
+    let (r, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let value = *on;
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), value, label)
+    });
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let off = if p.dark {
+        Color32::from_white_alpha(34)
+    } else {
+        alpha(Color32::from_rgb(30, 40, 70), 46)
+    };
+    let paint = ui.painter();
+    paint.rect_filled(r, 12.0, off);
+    paint.rect_filled(r, 12.0, p.accent.gamma_multiply(t));
+    if resp.has_focus() {
+        paint.rect_stroke(
+            r.expand(2.0),
+            14.0,
+            Stroke::new(1.5, p.accent),
+            StrokeKind::Outside,
+        );
+    }
+    let x = egui::lerp(r.left() + 12.0..=r.right() - 12.0, t);
+    let knob = match (*on, p.dark) {
+        (true, _) => p.on_accent(),
+        (_, true) => p.text,
+        _ => Color32::WHITE,
+    };
+    paint.circle_filled(pos2(x, r.center().y), 8.0, knob);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A row of choices where one is picked; true when another one is.
+pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, items: &[(T, &str)]) -> bool {
+    let p = pal();
+    let words: Vec<_> = items
+        .iter()
+        .map(|i| {
+            ui.painter()
+                .layout_no_wrap(i.1.to_string(), body(&p, 0.0), Color32::PLACEHOLDER)
+        })
+        .collect();
+    let total: f32 = words.iter().map(|g| g.size().x + 26.0).sum::<f32>() + 6.0;
+    let (r, all) = ui.allocate_exact_size(vec2(total, 34.0), Sense::hover());
+    let back = if p.dark {
+        Color32::from_black_alpha(64)
+    } else {
+        alpha(Color32::from_rgb(30, 40, 70), 20)
+    };
+    ui.painter().rect_filled(r, 8.0, back);
+    let mut x = r.left() + 3.0;
+    let mut changed = false;
+    for (g, (v, name)) in words.into_iter().zip(items) {
+        let w = g.size().x + 26.0;
+        let cell = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, 28.0));
+        x += w;
+        let resp = ui.interact(cell, all.id.with(*name), Sense::click());
+        let on = *value == *v;
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *name));
+        if resp.clicked() && !on {
+            *value = *v;
+            changed = true;
+        }
+        if on {
+            ui.painter().rect_filled(cell, 8.0, p.accent);
+        } else if resp.hovered() || resp.has_focus() {
+            ui.painter().rect_filled(cell, 8.0, p.card_hover);
+        }
+        let fg = if on { p.on_accent() } else { p.dim };
+        ui.painter().galley(cell.center() - g.size() / 2.0, g, fg);
+    }
+    changed
+}
+
+/// The frame of a place to write in.
+pub fn well(ui: &Ui, r: Rect, focused: bool) {
+    let p = pal();
+    let line = if focused {
+        Stroke::new(1.5, alpha(p.accent, 190))
+    } else {
+        Stroke::new(1.0, p.line)
+    };
+    ui.painter()
+        .rect(r, 8.0, p.well(), line, StrokeKind::Inside);
+}
+
+/// A place to write in, with a symbol in front.
+pub fn field(ui: &mut Ui, text: &mut String, icon: &str, hint: &str, width: f32) -> Response {
+    let p = pal();
+    let (r, outer) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+    let id = outer.id.with("field");
+    let focused = ui.memory(|m| m.has_focus(id));
+    well(ui, r, focused);
+    let tint = if focused { p.accent } else { p.faint };
+    icon_at(ui, pos2(r.left() + 19.0, r.center().y), icon, 14.0, tint);
+    let inner = Rect::from_min_max(r.min + vec2(36.0, 0.0), r.max - vec2(12.0, 0.0));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.add(
+        egui::TextEdit::singleline(text)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .align(egui::Align2::LEFT_CENTER)
+            .min_size(vec2(0.0, 34.0))
+            .margin(Margin::ZERO)
+            .hint_text(egui::RichText::new(hint).color(p.faint))
+            .desired_width(inner.width()),
+    )
+}
+
+/// A whole number between a smaller and a larger button; the number puts the usual one back. Right to left, as in
+/// every settings row. `true` when it was changed.
+pub fn stepper(ui: &mut Ui, v: &mut u8, range: RangeInclusive<u8>, usual: u8, name: &str) -> bool {
+    let was = *v;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    for (icon, what, to) in [
+        (symbol::ADD, "Larger", was.saturating_add(1)),
+        (symbol::REMOVE, "Smaller", was.saturating_sub(1)),
+    ] {
+        ui.add_enabled_ui(range.contains(&to), |ui| {
+            if icon_button(ui, icon, &format!("{what} {name}"), false).clicked() {
+                *v = to;
+            }
+        });
+        if what == "Larger" && theme::chip(ui, &was.to_string(), false) {
+            *v = usual;
+        }
+    }
+    *v != was
+}
+
+/// How far a download has come, from nothing to 1.
+pub fn progress(ui: &mut Ui, k: f32) {
+    let p = pal();
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, p.card_hover);
+    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
+    ui.painter().rect_filled(fill, 3.0, p.accent);
+}
+
+// ---------------------------------------------------------------- cards and rows
+
+/// A surface for what belongs together.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let p = pal();
+    Frame::new()
+        .fill(p.card)
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A small heading over a card.
+pub fn heading(ui: &mut Ui, text: &str) {
+    let p = pal();
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new(text).font(bold(&p, -1.0)).color(p.dim));
+}
+
+/// A line of small print.
+pub fn dim(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let p = pal();
+    ui.label(
+        egui::RichText::new(text)
+            .font(body(&p, -2.0))
+            .color(p.faint),
+    )
+}
+
+/// A settings row: words on the left, the control on the right.
+pub fn row(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    if collecting(ui) {
+        let found = Found {
+            title: title.into(),
+            about: about.into(),
+            group: group_title(ui),
+        };
+        ui.data_mut(|d| {
+            d.get_temp_mut_or_default::<Vec<Found>>(found_id())
+                .push(found)
+        });
+        return;
+    }
+    let rect = if ui.stack().iter().any(|f| f.info.tags.contains(GROUP)) {
+        if ui.min_rect().height() > 0.0 {
+            line(ui);
+        }
+        ui.scope(|ui| row_words(ui, title, about, add))
+            .response
+            .rect
+    } else {
+        ui.scope(|ui| card(ui, |ui| row_words(ui, title, about, add)))
+            .response
+            .rect
+    };
+    show_if_sought(ui, title, rect);
+}
+
+/// A row with a switch in it. True when it was turned.
+pub fn switch(ui: &mut Ui, on: &mut bool, title: &str, about: &str) -> bool {
+    let mut changed = false;
+    row(ui, title, about, |ui| {
+        changed = toggle(ui, on, title).changed();
+    });
+    changed
+}
+
+fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    let p = pal();
+    ui.horizontal(|ui| {
+        let full = ui.available_width();
+        ui.allocate_ui_with_layout(vec2(wide(full), 38.0), Layout::top_down(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if about.is_empty() {
+                ui.add_space(8.0);
+            }
+            ui.label(egui::RichText::new(title).font(body(&p, 0.0)).color(p.text));
+            if !about.is_empty() {
+                ui.label(
+                    egui::RichText::new(about)
+                        .font(body(&p, -2.0))
+                        .color(p.faint),
+                );
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+}
+
+/// Marks a card whose rows share it.
+const GROUP: &str = "settings-group";
+
+/// Settings rows that belong together: one card, with a line between the rows.
+pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    if !title.is_empty() && !collecting(ui) {
+        heading(ui, title);
+    }
+    let tag = || egui::UiStackInfo::default().with_tag_value(GROUP, title.to_string());
+    if collecting(ui) {
+        ui.scope_builder(UiBuilder::new().ui_stack_info(tag()), add);
+        return;
+    }
+    card(ui, |ui| {
+        let tag = tag();
+        ui.scope_builder(UiBuilder::new().ui_stack_info(tag), add);
+    });
+}
+
+/// A line between two rows.
+pub fn line(ui: &mut Ui) {
+    let c = pal().line;
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .hline(r.x_range(), r.center().y, Stroke::new(1.0, c));
+}
+
+// ---------------------------------------------------------------- looking for a setting
+
+/// A settings row as the search sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub title: String,
+    pub about: String,
+    /// The name of the card it is in, if that card has one.
+    pub group: String,
+}
+
+/// Marks an invisible pass that only lists the rows.
+const COLLECT: &str = "settings-collect";
+
+fn found_id() -> egui::Id {
+    egui::Id::unique("settings-found")
+}
+
+fn sought_id() -> egui::Id {
+    egui::Id::unique("settings-sought")
+}
+
+/// Whether this is the invisible pass that only lists the rows. What a page does besides showing rows (reading keys,
+/// starting things) must wait for the real one.
+pub fn collecting(ui: &Ui) -> bool {
+    ui.stack().iter().any(|f| f.info.tags.contains(COLLECT))
+}
+
+fn group_title(ui: &Ui) -> String {
+    ui.stack()
+        .iter()
+        .find_map(|f| f.info.tags.get_downcast::<String>(GROUP).cloned())
+        .unwrap_or_default()
+}
+
+/// Runs `add` without drawing it or letting it be used, and gives the rows it would show.
+pub fn rows_of(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec<Found> {
+    ui.data_mut(|d| d.remove::<Vec<Found>>(found_id()));
+    let tag = egui::UiStackInfo::default().with_tag(COLLECT);
+    let mut hidden = ui.new_child(UiBuilder::new().invisible().ui_stack_info(tag));
+    add(&mut hidden);
+    ui.data_mut(|d| d.remove_temp::<Vec<Found>>(found_id()))
+        .unwrap_or_default()
+}
+
+/// Points out the row with this title the next time it is shown.
+pub fn seek(ctx: &egui::Context, title: Option<&str>) {
+    ctx.data_mut(|d| {
+        d.remove::<(String, bool)>(sought_id());
+        if let Some(t) = title {
+            d.insert_temp(sought_id(), (t.to_string(), false));
+        }
+    });
+}
+
+fn show_if_sought(ui: &Ui, title: &str, rect: Rect) {
+    let Some((sought, shown)) = ui.data(|d| d.get_temp::<(String, bool)>(sought_id())) else {
+        return;
+    };
+    if sought != title {
+        return;
+    }
+    ui.painter().rect_stroke(
+        rect.expand(2.0),
+        12.0,
+        Stroke::new(2.0, pal().accent),
+        StrokeKind::Inside,
+    );
+    if !shown {
+        ui.scroll_to_rect(rect, Some(Align::Center));
+        ui.data_mut(|d| d.insert_temp(sought_id(), (sought, true)));
+    }
+}
+
+/// `true` when every word of `query` is somewhere in `texts`.
+pub fn matches(query: &str, texts: &[&str]) -> bool {
+    let all = texts.join(" ").to_lowercase();
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    !words.is_empty() && words.iter().all(|w| all.contains(w.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_word_has_to_be_there() {
+        assert!(matches("start win", &["Start with Windows", "Waits"]));
+        assert!(matches(" WAITS ", &["Start with Windows", "Waits"]));
+        assert!(!matches("start mac", &["Start with Windows"]));
+        assert!(!matches("  ", &["Start with Windows"]));
+    }
+
+    #[test]
+    fn rows_are_listed_without_being_shown() {
+        let ctx = egui::Context::default();
+        let mut found = vec![];
+        let mut ran = false;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            found = rows_of(ui, |ui| {
+                group(ui, "Startup", |ui| {
+                    row(ui, "One", "about one", |_| ran = true);
+                    row(ui, "Two", "", |_| ran = true);
+                });
+                row(ui, "Three", "", |_| ran = true);
+            });
+        });
+        assert!(!ran, "the controls must not be used");
+        let said: Vec<_> = found
+            .iter()
+            .map(|f| (f.title.as_str(), f.about.as_str(), f.group.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("One", "about one", "Startup"),
+                ("Two", "", "Startup"),
+                ("Three", "", "")
+            ]
+        );
+    }
 }

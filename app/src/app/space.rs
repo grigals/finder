@@ -2,6 +2,7 @@
 use super::options::{PAGE, back};
 use super::{App, Dialog};
 use crate::engine::Engine;
+use crate::kit;
 use crate::shell;
 use crate::space::{Row, Sizes, View, blocks, search};
 use crate::theme::{self, alpha, body, bold, mix, pal};
@@ -319,7 +320,7 @@ fn draw_row(ui: &egui::Ui, r: Rect, resp: &Response, row: &Row, v: &View) {
     });
     if resp.hovered() || resp.has_focus() {
         ui.painter()
-            .rect_filled(r.shrink2(vec2(0.0, 1.0)), 9.0, p.card_hover);
+            .rect_filled(r.shrink2(vec2(0.0, 1.0)), 8.0, p.card_hover);
     }
     let y = r.center().y;
     let top = v.trail.is_empty();
@@ -444,7 +445,7 @@ impl App {
                 }
                 ui.label(egui::RichText::new("Disk Space").heading());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    theme::segmented(ui, map, &[(false, "List"), (true, "Map")]);
+                    kit::segmented(ui, map, &[(false, "List"), (true, "Map")]);
                     page.again |= icon_button(ui, symbol::SYNC, "Refresh (F5)", false).clicked();
                     if !page.trail.is_empty() {
                         let tip = "Up (Backspace)";
