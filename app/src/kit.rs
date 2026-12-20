@@ -54,7 +54,8 @@ pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Look, on: bool) -> boo
     resp.clicked()
 }
 
-/// A slider with its number, in the colours of the kit. `true` when it was moved.
+/// A slider with its number in a box at its left: a filled track and a round thumb, dimmed when it does not apply.
+/// `true` when it was moved.
 pub fn slider<N: egui::emath::Numeric>(
     ui: &mut Ui,
     value: &mut N,
@@ -62,23 +63,82 @@ pub fn slider<N: egui::emath::Numeric>(
     suffix: &str,
 ) -> bool {
     let p = pal();
-    ui.scope(|ui| {
-        ui.spacing_mut().slider_width = 130.0;
-        let v = ui.visuals_mut();
-        v.selection.bg_fill = p.accent;
-        for x in [
-            &mut v.widgets.inactive,
-            &mut v.widgets.hovered,
-            &mut v.widgets.active,
-        ] {
-            x.bg_fill = mix(p.solid, p.text, 0.14);
-            x.fg_stroke = Stroke::new(2.0, p.accent);
-        }
-        ui.add(egui::Slider::new(value, range).suffix(suffix))
-            .changed()
-    })
-    .inner
+    let on = ui.is_enabled();
+    let (least, most) = (range.start().to_f64(), range.end().to_f64());
+    let was = value.to_f64();
+    let (r, resp) = ui.allocate_exact_size(vec2(SLIDER, 30.0), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::slider(on, was, ""));
+    let (from, to) = (r.left() + THUMB, r.right() - THUMB);
+    let mut now = was;
+    if let Some(at) = resp.interact_pointer_pos().filter(|_| on) {
+        let k = f64::from(((at.x - from) / (to - from)).clamp(0.0, 1.0));
+        now = least + k * (most - least);
+    }
+    if resp.has_focus() && on {
+        let step = ui.input(|i| {
+            i64::from(i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp))
+                - i64::from(
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown),
+                )
+        });
+        now = (now + step as f64).clamp(least, most);
+    }
+    if N::INTEGRAL {
+        now = now.round();
+    }
+    if now != was {
+        *value = N::from_f64(now);
+    }
+    let k = if most > least {
+        ((now - least) / (most - least)) as f32
+    } else {
+        0.0
+    };
+    let fade = |c: Color32| if on { c } else { alpha(c, 90) };
+    let x = from + (to - from) * k;
+    let y = r.center().y;
+    let track = |a: f32, b: f32| Rect::from_min_max(pos2(a, y - 2.0), pos2(b, y + 2.0));
+    let paint = ui.painter();
+    paint.rect_filled(
+        track(r.left() + THUMB / 2.0, r.right() - THUMB / 2.0),
+        2.0,
+        fade(mix(p.solid, p.text, 0.18)),
+    );
+    paint.rect_filled(track(r.left() + THUMB / 2.0, x), 2.0, fade(p.accent));
+    let hot = on && (resp.hovered() || resp.dragged() || resp.has_focus());
+    if hot {
+        paint.circle_filled(pos2(x, y), THUMB + 3.0, alpha(p.accent, 50));
+    }
+    paint.circle_filled(pos2(x, y), THUMB, fade(p.accent));
+    paint.circle_stroke(pos2(x, y), THUMB, Stroke::new(2.0, fade(p.solid)));
+    // The number, in a box of its own, at the left of the slider.
+    let (b, _) = ui.allocate_exact_size(vec2(64.0, 30.0), Sense::hover());
+    let text = if suffix.is_empty() {
+        format!("{now}")
+    } else {
+        format!("{now} {suffix}")
+    };
+    let paint = ui.painter();
+    paint.rect(
+        b,
+        8.0,
+        fade(p.card),
+        Stroke::new(1.0, fade(p.line)),
+        StrokeKind::Inside,
+    );
+    paint.text(
+        b.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        body(&p, 0.0),
+        fade(p.text),
+    );
+    now != was
 }
+
+/// The width of a slider, and the radius of its thumb.
+const SLIDER: f32 = 160.0;
+const THUMB: f32 = 8.0;
 
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let p = pal();

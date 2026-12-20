@@ -665,7 +665,7 @@ pub(super) fn back(ui: &mut egui::Ui) -> bool {
 
 /// Theme, colour, glass and the size of text, and nothing else.
 fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
-    kit::group(ui, "", |ui| {
+    kit::group(ui, "Colours", |ui| {
         kit::row(ui, "Theme", "", |ui| {
             let all = [
                 (Theme::System, "Same as Windows"),
@@ -674,8 +674,13 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
             ];
             kit::segmented(ui, &mut s.theme, &all);
         });
-        kit::row(ui, "Colour", "Of what is chosen", |ui| {
+        kit::row(ui, "Accent colour", "Of what is chosen", |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            let own = !theme::ACCENTS
+                .iter()
+                .any(|a| s.accent.eq_ignore_ascii_case(a.0));
+            // Right to left, so the colour of one's own is the last of them.
+            theme::custom_swatch(ui, &mut s.accent, own);
             for (c, name) in theme::ACCENTS.into_iter().rev() {
                 if theme::swatch(ui, c, name, s.accent.eq_ignore_ascii_case(c)) {
                     s.accent = c.into();
@@ -695,7 +700,7 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
         kit::row(
             ui,
             "Glass",
-            "Needs Windows 11; solid while another window is in use",
+            "Acrylic blurs what is behind, Mica takes the wallpaper's colours",
             |ui| {
                 kit::segmented(
                     ui,
@@ -710,12 +715,15 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
             },
         );
         ui.add_enabled_ui(s.glass != Glass::Off, |ui| {
+            // 0 is the clearest glass: the other way round from what is kept, which is how much shows through.
+            let mut solid = 100 - s.clear.min(100);
             percent(
                 ui,
-                &mut s.clear,
+                &mut solid,
                 "See-through",
-                "Glance has its own setting",
+                "0 is the clearest glass, 100 nearly solid",
             );
+            s.clear = 100 - solid;
         });
     });
     kit::group(ui, "Text", |ui| {
@@ -801,7 +809,7 @@ mod tests {
             titles,
             [
                 "Theme",
-                "Colour",
+                "Accent colour",
                 "Size",
                 "Glass",
                 "See-through",

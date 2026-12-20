@@ -601,6 +601,46 @@ pub fn swatch(ui: &mut Ui, rgb: &str, name: &str, chosen: bool) -> bool {
     resp.on_hover_text(name).clicked()
 }
 
+/// A colour of the user's own, chosen in a picker. `chosen` is when it is the one in use; `rgb` holds it as #RRGGBB.
+/// True when the colour was changed.
+pub fn custom_swatch(ui: &mut Ui, rgb: &mut String, chosen: bool) -> bool {
+    let p = pal();
+    let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, "Custom colour")
+    });
+    if chosen {
+        ui.painter()
+            .circle_filled(r.center(), 10.0, hex(rgb).map_or(p.accent, color));
+        ui.painter()
+            .circle_stroke(r.center(), 13.5, Stroke::new(2.0, p.text));
+    } else {
+        ui.painter()
+            .circle_stroke(r.center(), 10.0, Stroke::new(1.5, p.dim));
+        icon_at(ui, r.center(), symbol::ADD, 11.0, p.dim);
+        if resp.has_focus() {
+            ui.painter()
+                .circle_stroke(r.center(), 13.5, Stroke::new(2.0, p.accent));
+        }
+    }
+    let resp = resp.on_hover_text("Custom colour");
+    let mut c = hex(rgb).map_or(p.accent, color);
+    let mut changed = false;
+    egui::Popup::from_toggle_button_response(&resp)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            changed = egui::color_picker::color_picker_color32(
+                ui,
+                &mut c,
+                egui::color_picker::Alpha::Opaque,
+            );
+        });
+    if changed {
+        *rgb = format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
+    }
+    changed
+}
+
 /// A pill that says what to list.
 pub fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
     let p = pal();
