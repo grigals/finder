@@ -24,7 +24,7 @@ const TABS: [(Tab, &str, &str, &str); 10] = [
     (
         Tab::Appearance,
         "Appearance",
-        symbol::COLOR,
+        symbol::BRUSH,
         "Colours, glass and size",
     ),
     (
@@ -54,7 +54,7 @@ const TABS: [(Tab, &str, &str, &str); 10] = [
     (
         Tab::Help,
         "Shortcuts",
-        symbol::HELP,
+        symbol::KEYBOARD,
         "Keyboard shortcuts and search syntax",
     ),
     (
@@ -210,7 +210,7 @@ impl App {
             let narrow = theme::side_narrow(s.side_narrow, room);
             theme::side_panel("options", narrow).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                theme::side_button(ui, &mut s.side_narrow, room);
+                theme::side_button(ui, &mut s.side_narrow, room, "Settings");
                 leave |= theme::nav(ui, symbol::BACK, "Back to search", None, false)
                     .on_hover_text("Esc")
                     .clicked();
