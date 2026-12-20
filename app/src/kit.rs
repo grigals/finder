@@ -537,7 +537,7 @@ pub fn medal(ui: &mut Ui, size: f32, icon: &str, colour: Color32) {
 }
 
 /// The state of an update, in the same words, medal and button in every app: the medal, a title with a line under
-/// it, the button on the right and, while it downloads, the bar. The card is 42 points high at the medal; `banner`
+/// it, the button on the right and, while it downloads, the bar. The card is 56 points high with 8 points of padding above and below (see `pages::updates`); `banner`
 /// makes it smaller for a bar above a page. The person's choice, if any.
 pub fn update_card(
     ui: &mut Ui,
@@ -549,7 +549,7 @@ pub fn update_card(
     let p = pal();
     let (title, line) = state.words(app, current);
     let (icon, colour) = state.medal();
-    let size = if banner { 32.0 } else { 42.0 };
+    let size = if banner { 32.0 } else { 40.0 };
     let mut act = None;
     ui.horizontal(|ui| {
         medal(ui, size, icon, colour);
