@@ -184,8 +184,14 @@ impl Pal {
     }
 }
 
-pub fn bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("bold".into()))
+/// Text in the usual size, `d` points larger or smaller. Only -2, -1, 0, 2, 4 and 8 are used.
+pub fn body(p: &Pal, d: f32) -> FontId {
+    FontId::proportional(p.size + d)
+}
+
+/// The same in semibold.
+pub fn bold(p: &Pal, d: f32) -> FontId {
+    FontId::new(p.size + d, FontFamily::Name("bold".into()))
 }
 
 /// The text cursor stays lit instead of blinking. Set for `--demo`: CI's probe measures the window at rest, and with
@@ -212,7 +218,7 @@ fn style(s: &mut egui::Style, p: &Pal) {
         (Body, FontId::proportional(p.size)),
         (Button, FontId::proportional(p.size)),
         (Small, FontId::proportional(p.size - 2.0)),
-        (Heading, bold(p.size + 8.0)),
+        (Heading, bold(p, 8.0)),
         (Monospace, FontId::monospace(p.size - 0.5)),
     ] {
         s.text_styles.insert(t, f);
@@ -452,7 +458,7 @@ pub fn title_bar(ui: &mut Ui, bar: Rect) -> bool {
         pos2(bar.left() + 48.0, y),
         Align2::LEFT_CENTER,
         "Finder",
-        bold(14.5),
+        bold(&pal(), 0.0),
         pal().text,
     );
     let mut x = bar.right() - 4.0;
@@ -557,7 +563,7 @@ pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Kind, on: bool) -> boo
     let p = pal();
     let g = ui
         .painter()
-        .layout_no_wrap(label.to_string(), bold(13.5), Color32::PLACEHOLDER);
+        .layout_no_wrap(label.to_string(), bold(&p, 0.0), Color32::PLACEHOLDER);
     let iw = if icon.is_empty() { 0.0 } else { 23.0 };
     let sense = if on { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + iw + 28.0, 34.0), sense);
@@ -645,7 +651,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, items: &[(T, &
     let words: Vec<_> = items
         .iter()
         .map(|i| {
-            let font = FontId::proportional(13.5);
+            let font = body(&p, 0.0);
             ui.painter()
                 .layout_no_wrap(i.1.to_string(), font, Color32::PLACEHOLDER)
         })
@@ -700,11 +706,9 @@ pub fn swatch(ui: &mut Ui, rgb: &str, name: &str, chosen: bool) -> bool {
 /// A pill that says what to list.
 pub fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
     let p = pal();
-    let g = ui.painter().layout_no_wrap(
-        text.to_string(),
-        FontId::proportional(13.0),
-        Color32::PLACEHOLDER,
-    );
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), body(&p, -1.0), Color32::PLACEHOLDER);
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 22.0, 28.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
     let (fill, line, fg) = if on {
@@ -748,15 +752,15 @@ pub fn nav(ui: &mut Ui, icon: &str, label: &str, count: Option<String>, on: bool
             pos2(r.right() - 12.0, y),
             Align2::RIGHT_CENTER,
             n,
-            FontId::proportional(12.0),
+            body(&p, -2.0),
             p.faint,
         );
         end = t.left() - 8.0;
     }
     let (font, ink) = if on {
-        (bold(14.0), p.text)
+        (bold(&p, 0.0), p.text)
     } else {
-        (FontId::proportional(14.0), p.dim)
+        (body(&p, 0.0), p.dim)
     };
     let x = r.left() + 40.0;
     one_line(ui, pos2(x, y), label, font, ink, end - x);
@@ -826,7 +830,11 @@ pub fn nav_heading(ui: &mut Ui, text: &str) {
         ui.set_min_height(28.0);
         ui.add_space(10.0);
         let p = pal();
-        ui.label(egui::RichText::new(text).font(bold(12.5)).color(p.faint));
+        ui.label(
+            egui::RichText::new(text)
+                .font(bold(&p, -1.0))
+                .color(p.faint),
+        );
     });
 }
 
@@ -901,6 +909,29 @@ mod tests {
         assert_eq!((p.size, look().tint), (16.0, Some(40)));
         assert!(set("nonsense", None, 14));
         assert_eq!((look().accent, look().size), (rgb(0x5B8CFF), SIZE));
+
+        // Every size is derived from the one size: Body = size, Small = size - 2, Mono = size - 0.5, Heading = size + 8.
+        for size in [12u8, 14, 20] {
+            set("#5B8CFF", None, size);
+            let ctx = egui::Context::default();
+            styles(&ctx);
+            for theme in [egui::Theme::Light, egui::Theme::Dark] {
+                let s = ctx.style_of(theme);
+                let n = f32::from(size);
+                let of = |t: egui::TextStyle| s.text_styles[&t].size;
+                assert_eq!(
+                    [
+                        of(egui::TextStyle::Body),
+                        of(egui::TextStyle::Button),
+                        of(egui::TextStyle::Small),
+                        of(egui::TextStyle::Monospace),
+                        of(egui::TextStyle::Heading),
+                    ],
+                    [n, n, n - 2.0, n - 0.5, n + 8.0]
+                );
+            }
+        }
+        set("#5B8CFF", None, 14);
     }
 
     #[test]

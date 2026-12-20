@@ -3,7 +3,7 @@ use super::{App, Dialog, Tab, pages};
 use crate::engine::Msg;
 use crate::keys::{self, Hotkey, OFF, SUGGESTED};
 use crate::settings::{self, Glass, Settings, Theme};
-use crate::theme::{self, bold, pal};
+use crate::theme::{self, body, bold, pal};
 use crate::ui::{accent, symbol};
 use crate::{popup, shell, tray};
 use eframe::egui::{self, Align, Key, Layout, Sense, vec2};
@@ -253,9 +253,9 @@ pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.add_space(if more.is_empty() { 11.0 } else { 9.0 });
-                ui.label(egui::RichText::new(title).size(14.0));
+                ui.label(egui::RichText::new(title).font(body(&pal(), 0.0)));
                 if !more.is_empty() {
-                    ui.label(egui::RichText::new(more).size(12.0).weak());
+                    ui.label(egui::RichText::new(more).font(body(&pal(), -2.0)).weak());
                 }
             },
         );
@@ -284,7 +284,7 @@ pub(super) fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
     let p = pal();
     let r = ui
-        .label(egui::RichText::new(t).font(bold(13.0)).color(p.dim))
+        .label(egui::RichText::new(t).font(bold(&pal(), -1.0)).color(p.dim))
         .rect;
     found(ui, t, r);
     ui.add_space(2.0);
@@ -408,7 +408,7 @@ impl App {
                 else {
                     return;
                 };
-                ui.label(egui::RichText::new(name).font(bold(22.0)));
+                ui.label(egui::RichText::new(name).heading());
                 if !about.is_empty() {
                     ui.label(egui::RichText::new(about).weak());
                 }
@@ -556,7 +556,7 @@ impl App {
                 } else {
                     s.quick.to_string()
                 };
-                let b = egui::Button::new(egui::RichText::new(text).size(14.0))
+                let b = egui::Button::new(egui::RichText::new(text).font(body(&pal(), 0.0)))
                     .min_size(vec2(150.0, 30.0))
                     .selected(page.choosing);
                 if ui
@@ -738,7 +738,7 @@ impl Page {
 
     /// The settings that were found.
     fn findings(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("Settings").font(bold(22.0)));
+        ui.label(egui::RichText::new("Settings").heading());
         ui.add_space(10.0);
         let v = look(&self.find);
         if v.is_empty() {
@@ -837,9 +837,14 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
     });
     heading(ui, "List");
     card(ui, |ui| {
-        row(ui, "Text size", "Of the results", |ui| {
-            super::list::text_size(ui, &mut s.text_size);
-        });
+        row(
+            ui,
+            "Text size",
+            "Of everything, from the search box to the results",
+            |ui| {
+                super::list::text_size(ui, &mut s.text_size);
+            },
+        );
         line(ui);
         toggle(ui, &mut s.compact, "Compact rows", "More of them at once");
         line(ui);

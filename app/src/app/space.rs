@@ -4,11 +4,11 @@ use super::{App, Dialog};
 use crate::engine::Engine;
 use crate::shell;
 use crate::space::{Row, Sizes, View, blocks, search};
-use crate::theme::{self, alpha, bold, mix, pal};
+use crate::theme::{self, alpha, body, bold, mix, pal};
 use crate::ui::{compact_menu, icon_button, menu_item, symbol};
 use eframe::egui::{
-    self, Align, Align2, FontId, Key, Layout, Modifiers, Rect, Response, Sense, Stroke, StrokeKind,
-    pos2, vec2,
+    self, Align, Align2, Key, Layout, Modifiers, Rect, Response, Sense, Stroke, StrokeKind, pos2,
+    vec2,
 };
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -171,7 +171,7 @@ impl Page {
                 };
                 let text = egui::RichText::new(name);
                 let text = if k == last {
-                    text.font(bold(14.0))
+                    text.font(bold(&pal(), 0.0))
                 } else {
                     text.color(p.accent_text())
                 };
@@ -326,7 +326,7 @@ fn draw_row(ui: &egui::Ui, r: Rect, resp: &Response, row: &Row, v: &View) {
     let tint = if row.dir { p.accent } else { p.faint };
     let icon = symbol_of(row, top);
     theme::icon_at(ui, pos2(r.left() + 22.0, y + 1.0), icon, 16.0, tint);
-    let plain = FontId::proportional(13.0);
+    let plain = body(&pal(), -1.0);
     let text = |x: f32, t: String, c| {
         ui.painter()
             .text(pos2(x, y), Align2::RIGHT_CENTER, t, plain.clone(), c)
@@ -364,7 +364,7 @@ fn draw_row(ui: &egui::Ui, r: Rect, resp: &Response, row: &Row, v: &View) {
         name_end = bar.left() - 14.0;
     }
     let x = r.left() + 42.0;
-    let font = FontId::proportional(14.0);
+    let font = body(&pal(), 0.0);
     theme::one_line(ui, pos2(x, y), &row.name, font, p.text, name_end - x);
 }
 
@@ -408,10 +408,10 @@ fn draw_block(
         let g = ui_paint.layout_job(job);
         ui_paint.galley(pos2(r.left() + 9.0, y), g, c);
     };
-    one(r.top() + 6.0, name, bold(13.0), p.text);
+    one(r.top() + 6.0, name, bold(&pal(), -1.0), p.text);
     if r.height() > 44.0 {
         let t = shell::big_size(bytes);
-        one(r.top() + 24.0, &t, FontId::proportional(12.0), p.dim);
+        one(r.top() + 24.0, &t, body(&pal(), -2.0), p.dim);
     }
 }
 
@@ -442,7 +442,7 @@ impl App {
                 if !beside {
                     leave |= back(ui);
                 }
-                ui.label(egui::RichText::new("Disk Space").font(bold(22.0)));
+                ui.label(egui::RichText::new("Disk Space").heading());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     theme::segmented(ui, map, &[(false, "List"), (true, "Map")]);
                     page.again |= icon_button(ui, symbol::SYNC, "Refresh (F5)", false).clicked();
@@ -484,7 +484,7 @@ impl App {
                         );
                     }
                     t += "These are the sizes of the files. Compressed files, and files with more than one name, take less.";
-                    ui.add(egui::Label::new(egui::RichText::new(t).size(12.0).weak()).wrap());
+                    ui.add(egui::Label::new(egui::RichText::new(t).font(body(&pal(), -2.0)).weak()).wrap());
                 });
             if v.rows.is_empty() {
                 ui.weak("This folder is empty");

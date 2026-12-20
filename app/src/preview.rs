@@ -125,7 +125,7 @@ impl Preview {
             Shown::Text(t) => {
                 egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                     ui.add(
-                        egui::Label::new(egui::RichText::new(t).monospace().size(12.0))
+                        egui::Label::new(egui::RichText::new(t).monospace())
                             .extend()
                             .selectable(true),
                     );

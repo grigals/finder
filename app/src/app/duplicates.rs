@@ -9,11 +9,11 @@ use crate::duplicates::{
 use crate::kit::Look;
 use crate::preview::{Item, Preview};
 use crate::query::{AUDIO, DOC, EXE, PIC, VIDEO, ZIP};
-use crate::theme::{self, bold, pal};
+use crate::theme::{self, body, bold, pal};
 use crate::ui::{accent, compact_menu, icon_font, menu_item, paint_button, shade, symbol};
 use crate::{recycle, shell};
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Rect, Sense, Vec2, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, Key, Layout, Rect, Sense, Vec2, pos2, vec2,
 };
 use parking_lot::Mutex;
 use std::collections::HashSet;
@@ -584,7 +584,7 @@ impl Page {
         }
         let weak = ui.visuals().weak_text_color();
         let y = r.center().y;
-        let font = FontId::proportional(13.0);
+        let font = body(&pal(), -1.0);
         let date = p.text(
             pos2(r.right() - 14.0, y),
             Align2::RIGHT_CENTER,
@@ -598,7 +598,7 @@ impl Page {
                 pos2(right, y),
                 Align2::RIGHT_CENTER,
                 "May be needed here",
-                FontId::proportional(12.0),
+                body(&pal(), -2.0),
                 caution(),
             );
             right = w.left() - 16.0;
@@ -941,14 +941,14 @@ impl Page {
             pos2(r.left() + 14.0, y),
             Align2::LEFT_CENTER,
             format!("{} copies", group.copies.len()),
-            bold(13.5),
+            bold(&pal(), 0.0),
             ui.visuals().text_color(),
         );
         p.text(
             pos2(t.right() + 12.0, y),
             Align2::LEFT_CENTER,
             format!("{} each", shell::big_size(group.size)),
-            FontId::proportional(13.0),
+            body(&pal(), -1.0),
             weak,
         );
         let mut right = r.right() - 14.0;
@@ -975,7 +975,7 @@ impl Page {
             pos2(right, y),
             Align2::RIGHT_CENTER,
             format!("{} to spare", shell::big_size(group.wasted())),
-            FontId::proportional(13.0),
+            body(&pal(), -1.0),
             weak,
         );
     }
@@ -1025,7 +1025,7 @@ impl App {
                 if !beside {
                     leave |= back(ui);
                 }
-                ui.label(egui::RichText::new("Duplicates").font(bold(22.0)));
+                ui.label(egui::RichText::new("Duplicates").heading());
             });
             ui.weak(match page.now {
                 Now::Showing => page.summary(),
