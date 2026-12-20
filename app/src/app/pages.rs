@@ -469,16 +469,19 @@ impl App {
     pub(super) fn about(&mut self, ui: &mut egui::Ui, page: &mut Page) {
         kit::card(ui, |ui| {
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), egui::Sense::hover());
                 theme::logo(ui, r);
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Finder").heading());
+                    ui.label(
+                        egui::RichText::new("Finder")
+                            .font(theme::bold(&pal(), 8.0))
+                            .color(pal().text),
+                    );
                     kit::dim(
                         ui,
-                        format!("Version {VERSION}  ·  a fast file search for Windows"),
+                        format!("Version {VERSION} · a fast file search for Windows"),
                     );
                 });
             });
@@ -488,7 +491,7 @@ impl App {
                 shell::open_web(&format!("{PROJECT}{path}"));
             }
         };
-        kit::group(ui, "", |ui| {
+        kit::group(ui, "Project", |ui| {
             let at = PROJECT.trim_start_matches("https://");
             kit::row(ui, "Source and releases", at, |ui| web(ui, ""));
             let n = self.e.index.read().alive as u64;
@@ -499,9 +502,18 @@ impl App {
                 }
             });
         });
-        kit::group(ui, "", |ui| {
+        kit::group(ui, "Licences", |ui| {
+            kit::row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
+            kit::row(
+                ui,
+                "Third-party licences",
+                "Of the libraries Finder is built from",
+                |ui| web(ui, "/blob/main/THIRD-PARTY-LICENSES.txt"),
+            );
+        });
+        kit::group(ui, "Support", |ui| {
             kit::row(ui, "Report a problem", "On GitHub", |ui| web(ui, "/issues"));
-            let more = "Nothing in them names your files, drives or folders";
+            let more = "Nothing names your files, drives or folders";
             kit::row(ui, "Details for a report", more, |ui| {
                 let done = page.copied == Some("details");
                 let (icon, word) = if done {
@@ -519,14 +531,13 @@ impl App {
                 }
             });
             if let Some(d) = crate::crash::dir().filter(|d| d.exists()) {
-                let more = "They can contain file names; check them before sharing";
+                let more = "They stay on this PC; at most 10, for 30 days";
                 kit::row(ui, "Crash reports", more, |ui| {
                     if kit::button(ui, symbol::FOLDER, "Open folder", Look::Secondary, true) {
                         shell::explore(&d.to_string_lossy());
                     }
                 });
             }
-            kit::row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
         });
     }
 
