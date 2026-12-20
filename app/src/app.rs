@@ -185,7 +185,7 @@ impl App {
     ) -> App {
         let ctx = cc.egui_ctx.clone();
         ui::fonts(&ctx, false);
-        theme::choose(&settings.accent);
+        theme::set(&settings.accent, None, settings.text_size);
         theme::styles(&ctx);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let c = ctx.clone();
@@ -846,7 +846,7 @@ impl App {
                 })
                 .response
                 .rect;
-            let line = theme::pal(ui).line;
+            let line = theme::pal().line;
             ui.painter().vline(r.left(), r.y_range(), (1.0, line));
             self.preview = Some(p);
         }
@@ -865,13 +865,14 @@ impl App {
 
     /// The window's own colour, its edge and its title bar.
     fn window(&mut self, ui: &mut egui::Ui) {
-        let p = theme::pal(ui);
+        let p = theme::pal();
         let all = ui.ctx().content_rect();
-        let base = if self.is_glass() {
-            let a = ui::opacity(tint(p.dark), self.s.clear);
-            theme::alpha(p.base, (a * 255.0) as u8)
-        } else {
-            p.base
+        let base = match theme::look().tint {
+            Some(clear) => {
+                let a = ui::opacity(tint(p.dark), clear);
+                theme::alpha(p.base, (a * 255.0) as u8)
+            }
+            None => p.base,
         };
         if self.shot.is_some() {
             theme::wallpaper(ui, all);
@@ -898,8 +899,8 @@ impl App {
     }
 
     /// The panel a page is on, beside a list or alone.
-    fn paper(&self, ui: &egui::Ui, beside: bool) -> egui::Frame {
-        theme::panel(ui).outer_margin(egui::Margin {
+    fn paper(&self, beside: bool) -> egui::Frame {
+        theme::panel().outer_margin(egui::Margin {
             left: if beside { 4 } else { 12 },
             right: 12,
             top: if self.full_screen { 12 } else { 0 },
@@ -1186,7 +1187,12 @@ impl eframe::App for App {
             self.glass = Some((want_glass, titlebar::glass(want_glass.backdrop())));
         }
         titlebar::tidy();
-        if theme::choose(&self.s.accent) {
+        theme::sync(ui);
+        if theme::set(
+            &self.s.accent,
+            self.is_glass().then_some(self.s.clear),
+            self.s.text_size,
+        ) {
             theme::styles(&ctx);
         }
         self.window(ui);
@@ -1272,7 +1278,7 @@ impl eframe::App for App {
         }
         let beside = self.side(ui);
         egui::CentralPanel::default()
-            .frame(self.paper(ui, beside))
+            .frame(self.paper(beside))
             .show(ui, |ui| self.search_page(ui, beside));
         self.dialogs(&ctx);
         self.ask();

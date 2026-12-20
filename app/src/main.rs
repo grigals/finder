@@ -16,6 +16,7 @@ mod index;
 mod install;
 mod journal;
 mod keys;
+mod kit;
 mod mcp;
 mod mft;
 mod popup;

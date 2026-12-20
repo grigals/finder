@@ -1,11 +1,12 @@
 //! The look of every window: colours, the backdrop, the title bar and the small controls.
+use crate::kit::Look as Kind;
 use crate::ui::{icon_font, symbol};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Layout, Margin,
     Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
     ViewportCommand, pos2, vec2,
 };
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{PoisonError, RwLock};
 
 pub const ACCENTS: [(&str, &str); 8] = [
     ("#5B8CFF", "Blue"),
@@ -21,7 +22,51 @@ pub const TITLE: f32 = 44.0;
 /// The corners of a window, as Windows 11 rounds them.
 pub const ROUND: u8 = 8;
 
-static ACCENT: AtomicU32 = AtomicU32::new(0x5B8CFF);
+/// What the colours and the text depend on. Set once per frame, from the settings; everything else is derived from it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Look {
+    pub dark: bool,
+    pub accent: Color32,
+    /// How see-through the window is, in percent; `None` without glass behind it.
+    pub tint: Option<u8>,
+    /// The size of the text everything is derived from.
+    pub size: f32,
+}
+
+/// The size of text when nothing else is chosen.
+pub const SIZE: f32 = 14.0;
+
+static LOOK: RwLock<Look> = RwLock::new(Look {
+    dark: false,
+    accent: rgb(0x5B8CFF),
+    tint: None,
+    size: SIZE,
+});
+
+pub fn look() -> Look {
+    *LOOK.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Takes the accent, the glass and the size of text from the settings; true when one of them is another.
+/// Whether the window is dark is told by `sync`.
+pub fn set(accent: &str, tint: Option<u8>, size: u8) -> bool {
+    let mut l = LOOK.write().unwrap_or_else(PoisonError::into_inner);
+    let new = Look {
+        accent: color(hex(accent).unwrap_or(0x5B8CFF)),
+        tint,
+        size: f32::from(size),
+        ..*l
+    };
+    std::mem::replace(&mut *l, new) != new
+}
+
+/// Takes light or dark from the window that is about to be drawn.
+pub fn sync(ui: &Ui) {
+    let dark = ui.visuals().dark_mode;
+    if look().dark != dark {
+        LOOK.write().unwrap_or_else(PoisonError::into_inner).dark = dark;
+    }
+}
 
 /// A colour written as #RRGGBB.
 fn hex(s: &str) -> Option<u32> {
@@ -31,19 +76,19 @@ fn hex(s: &str) -> Option<u32> {
         .flatten()
 }
 
-fn color(rgb: u32) -> Color32 {
+const fn rgb(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-/// The colour to use from now on; true when it is another one.
-pub fn choose(accent: &str) -> bool {
-    let c = hex(accent).unwrap_or(0x5B8CFF);
-    ACCENT.swap(c, Relaxed) != c
+fn color(rgb: u32) -> Color32 {
+    self::rgb(rgb)
 }
 
 #[derive(Clone, Copy)]
 pub struct Pal {
     pub dark: bool,
+    /// The size of text everything is derived from.
+    pub size: f32,
     /// Of the window itself, and of what is on top of it.
     pub base: Color32,
     pub solid: Color32,
@@ -69,13 +114,16 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
 
-pub fn pal(ui: &Ui) -> Pal {
-    Pal::new(ui.visuals().dark_mode)
+/// The colours of the look that is set now.
+pub fn pal() -> Pal {
+    Pal::of(look())
 }
 
 impl Pal {
-    pub fn new(dark: bool) -> Pal {
-        let accent = color(ACCENT.load(Relaxed));
+    pub fn of(look: Look) -> Pal {
+        let Look {
+            dark, accent, size, ..
+        } = look;
         let rgb = Color32::from_rgb;
         let ink = if dark {
             Color32::WHITE
@@ -85,6 +133,7 @@ impl Pal {
         let of = |d, l| if dark { d } else { l };
         Pal {
             dark,
+            size,
             base: of(rgb(17, 19, 27), rgb(244, 246, 251)),
             solid: of(rgb(30, 33, 44), rgb(252, 253, 255)),
             text: of(rgb(240, 243, 250), rgb(24, 29, 42)),
@@ -146,7 +195,10 @@ pub static STEADY_CARET: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 pub fn styles(ctx: &egui::Context) {
     let steady = STEADY_CARET.load(std::sync::atomic::Ordering::Relaxed);
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
-        let p = Pal::new(theme == egui::Theme::Dark);
+        let p = Pal::of(Look {
+            dark: theme == egui::Theme::Dark,
+            ..look()
+        });
         ctx.style_mut_of(theme, |s| {
             style(s, &p);
             s.visuals.text_cursor.blink &= !steady;
@@ -157,11 +209,11 @@ pub fn styles(ctx: &egui::Context) {
 fn style(s: &mut egui::Style, p: &Pal) {
     use egui::TextStyle::*;
     for (t, f) in [
-        (Body, FontId::proportional(14.0)),
-        (Button, FontId::proportional(13.5)),
-        (Small, FontId::proportional(12.0)),
-        (Heading, bold(20.0)),
-        (Monospace, FontId::monospace(12.5)),
+        (Body, FontId::proportional(p.size)),
+        (Button, FontId::proportional(p.size)),
+        (Small, FontId::proportional(p.size - 2.0)),
+        (Heading, bold(p.size + 8.0)),
+        (Monospace, FontId::monospace(p.size - 0.5)),
     ] {
         s.text_styles.insert(t, f);
     }
@@ -297,7 +349,7 @@ pub fn wallpaper(ui: &Ui, r: Rect) {
 
 /// A soft glow in the corner and a bright edge, on top of the window's own colour.
 pub fn glow(ui: &Ui, r: Rect, round: u8) {
-    let p = pal(ui);
+    let p = pal();
     let light = alpha(p.accent, if p.dark { 24 } else { 18 });
     let at = r.left_top() + vec2(60.0, 0.0);
     let paint = ui.painter().with_clip_rect(r);
@@ -312,7 +364,7 @@ pub fn glow(ui: &Ui, r: Rect, round: u8) {
 
 /// One of the buttons in a title bar.
 pub fn caption(ui: &mut Ui, r: Rect, icon: &str, name: &str, red: bool) -> bool {
-    let p = pal(ui);
+    let p = pal();
     let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
     mark_button(&resp, name);
     let hot = resp.hovered();
@@ -401,7 +453,7 @@ pub fn title_bar(ui: &mut Ui, bar: Rect) -> bool {
         Align2::LEFT_CENTER,
         "Finder",
         bold(14.5),
-        pal(ui).text,
+        pal().text,
     );
     let mut x = bar.right() - 4.0;
     let mut button = |ui: &mut Ui, icon: &str, name: &str, red: bool| {
@@ -468,8 +520,8 @@ pub fn resize_edges(ui: &mut Ui, r: Rect) {
 }
 
 /// What a page is on.
-pub fn panel(ui: &Ui) -> egui::Frame {
-    let p = pal(ui);
+pub fn panel() -> egui::Frame {
+    let p = pal();
     let fill = if p.dark {
         Color32::from_black_alpha(52)
     } else {
@@ -500,15 +552,9 @@ pub fn one_line(ui: &Ui, at: Pos2, text: &str, font: FontId, c: Color32, width: 
     ui.painter().galley(at - vec2(0.0, g.size().y / 2.0), g, c);
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Look {
-    Primary,
-    Quiet,
-}
-
 /// A button with words, and a symbol unless it is empty.
-pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Look, on: bool) -> bool {
-    let p = pal(ui);
+pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Kind, on: bool) -> bool {
+    let p = pal();
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), bold(13.5), Color32::PLACEHOLDER);
@@ -519,10 +565,10 @@ pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Look, on: bool) -> boo
     let on = on && ui.is_enabled();
     let hot = on && (resp.hovered() || resp.has_focus());
     let (fill, fg, line) = match look {
-        Look::Primary if hot => (mix(p.accent, Color32::WHITE, 0.14), p.on_accent(), p.accent),
-        Look::Primary => (p.accent, p.on_accent(), Color32::from_white_alpha(46)),
-        Look::Quiet if hot => (p.card_hover, p.text, alpha(p.accent, 120)),
-        Look::Quiet => (p.card, p.text, p.line),
+        Kind::Primary if hot => (mix(p.accent, Color32::WHITE, 0.14), p.on_accent(), p.accent),
+        Kind::Primary => (p.accent, p.on_accent(), Color32::from_white_alpha(46)),
+        Kind::Secondary if hot => (p.card_hover, p.text, alpha(p.accent, 120)),
+        Kind::Secondary => (p.card, p.text, p.line),
     };
     let fade = if on { 1.0 } else { 0.45 };
     let fg = fg.gamma_multiply(fade);
@@ -545,7 +591,7 @@ pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Look, on: bool) -> boo
 
 /// For the sliders in this part of a page.
 pub fn slider(ui: &mut Ui) {
-    let p = pal(ui);
+    let p = pal();
     let v = ui.visuals_mut();
     v.selection.bg_fill = p.accent;
     let w = &mut v.widgets;
@@ -556,7 +602,7 @@ pub fn slider(ui: &mut Ui) {
 }
 
 pub fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
-    let p = pal(ui);
+    let p = pal();
     let (r, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
     if resp.clicked() {
         *on = !*on;
@@ -595,7 +641,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
 
 /// A row of choices where one is picked; true when another one is.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, items: &[(T, &str)]) -> bool {
-    let p = pal(ui);
+    let p = pal();
     let words: Vec<_> = items
         .iter()
         .map(|i| {
@@ -638,7 +684,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, items: &[(T, &
 
 /// A colour to choose.
 pub fn swatch(ui: &mut Ui, rgb: &str, name: &str, chosen: bool) -> bool {
-    let p = pal(ui);
+    let p = pal();
     let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, chosen, name));
     let c = hex(rgb).map_or(p.accent, color);
@@ -653,7 +699,7 @@ pub fn swatch(ui: &mut Ui, rgb: &str, name: &str, chosen: bool) -> bool {
 
 /// A pill that says what to list.
 pub fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
-    let p = pal(ui);
+    let p = pal();
     let g = ui.painter().layout_no_wrap(
         text.to_string(),
         FontId::proportional(13.0),
@@ -676,7 +722,7 @@ pub fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
 
 /// An entry in the list at the side.
 pub fn nav(ui: &mut Ui, icon: &str, label: &str, count: Option<String>, on: bool) -> Response {
-    let p = pal(ui);
+    let p = pal();
     let bare = no_words(ui);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
@@ -751,7 +797,7 @@ pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32) {
     };
     let (r, resp) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
     mark_button(&resp, tip);
-    let p = pal(ui);
+    let p = pal();
     let hot = resp.hovered() || resp.has_focus();
     if hot {
         ui.painter().rect_filled(r, 9.0, p.card_hover);
@@ -773,20 +819,20 @@ pub fn nav_heading(ui: &mut Ui, text: &str) {
     if no_words(ui) {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
         let x = r.x_range().shrink(10.0);
-        ui.painter().hline(x, r.center().y, (1.0, pal(ui).line));
+        ui.painter().hline(x, r.center().y, (1.0, pal().line));
         return;
     }
     ui.horizontal(|ui| {
         ui.set_min_height(28.0);
         ui.add_space(10.0);
-        let p = pal(ui);
+        let p = pal();
         ui.label(egui::RichText::new(text).font(bold(12.5)).color(p.faint));
     });
 }
 
 /// The frame of a place to write in.
 pub fn well(ui: &Ui, r: Rect, focused: bool) {
-    let p = pal(ui);
+    let p = pal();
     let line = if focused {
         Stroke::new(1.5, alpha(p.accent, 190))
     } else {
@@ -798,7 +844,7 @@ pub fn well(ui: &Ui, r: Rect, focused: bool) {
 
 /// A place to write in, with a symbol in front.
 pub fn field(ui: &mut Ui, text: &mut String, icon: &str, hint: &str, width: f32) -> Response {
-    let p = pal(ui);
+    let p = pal();
     let (r, outer) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
     let id = outer.id.with("field");
     let focused = ui.memory(|m| m.has_focus(id));
@@ -844,6 +890,17 @@ mod tests {
             assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
             assert!(icon.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
         }
+    }
+
+    #[test]
+    fn the_look_says_when_it_changes() {
+        // One test, as the look is shared by every test in this program.
+        assert!(set("#3CCB9B", Some(40), 16));
+        assert!(!set("#3CCB9B", Some(40), 16));
+        let p = pal();
+        assert_eq!((p.size, look().tint), (16.0, Some(40)));
+        assert!(set("nonsense", None, 14));
+        assert_eq!((look().accent, look().size), (rgb(0x5B8CFF), SIZE));
     }
 
     #[test]

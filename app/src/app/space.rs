@@ -155,7 +155,7 @@ impl Page {
 
     /// Where this is, with the folders above it to go back to.
     fn path(&mut self, ui: &mut egui::Ui) {
-        let p = pal(ui);
+        let p = pal();
         let mut go = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -312,7 +312,7 @@ fn act(resp: Response, row: &Row, v: &View) -> Option<Ask> {
 }
 
 fn draw_row(ui: &egui::Ui, r: Rect, resp: &Response, row: &Row, v: &View) {
-    let p = pal(ui);
+    let p = pal();
     resp.widget_info(|| {
         let t = format!("{}, {}", row.name, shell::big_size(row.bytes));
         egui::WidgetInfo::labeled(egui::Role::Button, true, t)
@@ -377,7 +377,7 @@ fn draw_block(
     row: Option<&Row>,
     v: &View,
 ) {
-    let p = pal(ui);
+    let p = pal();
     resp.widget_info(|| {
         let t = format!("{name}, {}", shell::big_size(bytes));
         egui::WidgetInfo::labeled(egui::Role::Button, true, t)
@@ -426,7 +426,7 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let beside = self.side(ui);
-        let frame = self.paper(ui, beside).inner_margin(PAGE);
+        let frame = self.paper(beside).inner_margin(PAGE);
         let page = &mut self.space;
         page.keep_up(&self.e, &ctx);
         let free = !ctx.any_popup_open();

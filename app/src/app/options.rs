@@ -200,7 +200,7 @@ impl Page {
 
 /// A group of rows on a surface of its own.
 pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let p = pal(ui);
+    let p = pal();
     egui::Frame::new()
         .fill(p.card)
         .stroke((1.0, p.line))
@@ -214,7 +214,7 @@ pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 pub(super) fn line(ui: &mut egui::Ui) {
-    let c = pal(ui).line;
+    let c = pal().line;
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(r.x_range(), r.center().y, (1.0, c));
 }
@@ -236,7 +236,7 @@ fn found(ui: &egui::Ui, name: &str, r: egui::Rect) {
     if age < 0.3 {
         ui.scroll_to_rect(r, Some(Align::Center));
     }
-    let c = accent(ui).gamma_multiply(0.25 * (1.0 - age / 2.0));
+    let c = accent().gamma_multiply(0.25 * (1.0 - age / 2.0));
     ui.painter().rect_filled(r.expand2(vec2(8.0, 0.0)), 5.0, c);
     ui.ctx().request_repaint();
 }
@@ -282,7 +282,7 @@ fn percent(ui: &mut egui::Ui, v: &mut u8, title: &str, more: &str) {
 
 pub(super) fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
-    let p = pal(ui);
+    let p = pal();
     let r = ui
         .label(egui::RichText::new(t).font(bold(13.0)).color(p.dim))
         .rect;
@@ -386,7 +386,7 @@ impl App {
             });
         }
         egui::CentralPanel::default()
-            .frame(self.paper(ui, wide).inner_margin(PAGE))
+            .frame(self.paper(wide).inner_margin(PAGE))
             .show(ui, |ui| {
                 if !wide {
                     ui.horizontal_wrapped(|ui| {

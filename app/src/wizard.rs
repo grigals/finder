@@ -1,5 +1,6 @@
 //! The window that installs, updates or removes Finder. The installer and the program share it.
-use crate::theme::{self, Look, Pal, alpha, bold, pal};
+use crate::kit::Look;
+use crate::theme::{self, Pal, alpha, bold, pal};
 use crate::titlebar;
 use crate::ui::{self, symbol};
 use eframe::egui::{
@@ -167,7 +168,7 @@ impl Wizard {
     }
 
     fn head(&self, ui: &mut Ui) {
-        let p = pal(ui);
+        let p = pal();
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(60.0, 60.0), Sense::hover());
             theme::logo(ui, r);
@@ -225,13 +226,13 @@ impl Wizard {
                     Task::Remove => (symbol::BIN, "Remove"),
                 };
                 start = theme::button(ui, icon, name, Look::Primary, true);
-                close = theme::button(ui, "", "Cancel", Look::Quiet, true);
+                close = theme::button(ui, "", "Cancel", Look::Secondary, true);
             }
             Stage::Working => {}
             Stage::Done => close = theme::button(ui, "", "Finish", Look::Primary, true),
             Stage::Failed(_) => {
                 start = theme::button(ui, symbol::SYNC, "Try again", Look::Primary, true);
-                close = theme::button(ui, "", "Close", Look::Quiet, true);
+                close = theme::button(ui, "", "Close", Look::Secondary, true);
             }
         }
         if start && self.pose.is_none() {
@@ -279,7 +280,7 @@ impl Wizard {
 }
 
 fn switch(ui: &mut Ui, on: &mut bool, title: &str, more: &str) {
-    let p = pal(ui);
+    let p = pal();
     egui::Frame::new()
         .fill(p.card)
         .stroke((1.0, p.line))
@@ -307,13 +308,13 @@ fn switch(ui: &mut Ui, on: &mut bool, title: &str, more: &str) {
 }
 
 fn note(ui: &mut Ui, text: &str) {
-    let c = pal(ui).faint;
+    let c = pal().faint;
     ui.add(egui::Label::new(RichText::new(text).size(12.5).color(c)).wrap());
 }
 
 /// How it went.
 fn message(ui: &mut Ui, icon: &str, c: Color32, what: &str, more: &str) {
-    let p: Pal = pal(ui);
+    let p: Pal = pal();
     ui.add_space(34.0);
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
@@ -348,7 +349,8 @@ impl eframe::App for Wizard {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         titlebar::tidy();
-        let p = pal(ui);
+        theme::sync(ui);
+        let p = pal();
         titlebar::set(p.dark, false);
         let all = ctx.content_rect();
         if self.pose.is_some() {

@@ -2,9 +2,10 @@
 use super::options::{Page, card, heading, line, places, row, toggle};
 use super::{App, FILTERS, Looking, Tab, title};
 use crate::engine::Msg;
+use crate::kit::Look;
 use crate::search::SortKey;
 use crate::settings::Settings;
-use crate::theme::{self, Look, bold, pal};
+use crate::theme::{self, bold, pal};
 use crate::ui::{KEYS, SYNTAX, symbol};
 use crate::{mcp, shell, update};
 use eframe::egui::{self, Align, Layout, vec2};
@@ -336,7 +337,7 @@ impl App {
     }
 
     pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-        let p = pal(ui);
+        let p = pal();
         let here = format!("Finder {VERSION}");
         let stage = update::stage();
         let (icon, tint, said, more) = match (&self.news, self.looking) {
@@ -538,7 +539,7 @@ impl App {
             ui.add_space(10.0);
         });
         let web = |ui: &mut egui::Ui, path: &str| {
-            if theme::button(ui, symbol::OPEN, "Open", Look::Quiet, true) {
+            if theme::button(ui, symbol::OPEN, "Open", Look::Secondary, true) {
                 shell::open_web(&format!("{PROJECT}{path}"));
             }
         };
@@ -550,7 +551,7 @@ impl App {
             let n = self.e.index.read().alive as u64;
             let said = format!("{} files and folders", shell::thousands(n));
             row(ui, "Index", &said, |ui| {
-                if theme::button(ui, symbol::DRIVE, "Show", Look::Quiet, true) {
+                if theme::button(ui, symbol::DRIVE, "Show", Look::Secondary, true) {
                     page.next = Some(Tab::Index);
                 }
             });
@@ -566,7 +567,7 @@ impl App {
                 } else {
                     (symbol::COPIES, "Copy")
                 };
-                if theme::button(ui, icon, word, Look::Quiet, true) {
+                if theme::button(ui, icon, word, Look::Secondary, true) {
                     let mut v = self.index_facts();
                     v.push(("Program memory", shell::big_size(shell::memory())));
                     let admin = if shell::elevated() { "Yes" } else { "No" };
@@ -579,7 +580,7 @@ impl App {
                 line(ui);
                 let more = "They can contain file names; check them before sharing";
                 row(ui, "Crash reports", more, |ui| {
-                    if theme::button(ui, symbol::FOLDER, "Open folder", Look::Quiet, true) {
+                    if theme::button(ui, symbol::FOLDER, "Open folder", Look::Secondary, true) {
                         shell::explore(&d.to_string_lossy());
                     }
                 });
