@@ -403,18 +403,25 @@ impl App {
     pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
         let p = pal();
         let state = self.update_state(s.update_checked, &s.update_from);
-        kit::card(ui, |ui| {
-            if let Some(act) = kit::update_card(ui, "Finder", VERSION, &state, false) {
-                self.update_act(&ui.ctx().clone(), act, &s.update_from, s.update_early);
-            }
-        });
+        // 56 high: the medal and its two lines, with 8 above and below.
+        egui::Frame::new()
+            .fill(p.card)
+            .stroke(egui::Stroke::new(1.0, p.line))
+            .corner_radius(egui::CornerRadius::same(12))
+            .inner_margin(egui::Margin::symmetric(16, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if let Some(act) = kit::update_card(ui, "Finder", VERSION, &state, false) {
+                    self.update_act(&ui.ctx().clone(), act, &s.update_from, s.update_early);
+                }
+            });
         let before = (s.update_early, s.update_from.clone());
         kit::group(ui, "", |ui| {
             kit::switch(
                 ui,
                 &mut s.updates,
                 "Check automatically",
-                "Once a day, when Finder starts",
+                "Once a day; nothing is downloaded until you choose",
             );
             kit::switch(
                 ui,
@@ -425,7 +432,7 @@ impl App {
             let more = "Where releases are published, as owner/name";
             kit::row(ui, "GitHub address", more, |ui| {
                 let mut text = page.from.clone().unwrap_or_else(|| s.update_from.clone());
-                let r = kit::field(ui, &mut text, symbol::LINK, "owner/name", 230.0);
+                let r = kit::field(ui, &mut text, symbol::LINK, "owner/name", 200.0);
                 let good = update::address(&text);
                 let (icon, tint) = if good.is_some() {
                     (symbol::CHECK, p.ok)
@@ -459,7 +466,7 @@ impl App {
         kit::dim(
             ui,
             if s.update_from == update::project() {
-                "Updates install only when you choose, from Finder's own releases, after the download is checked against GitHub's checksum."
+                "Every download is checked against its published checksum before it is installed. Nothing installs unless you choose."
             } else {
                 "Releases from another address are only shown, never installed."
             },
