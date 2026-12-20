@@ -31,11 +31,11 @@ pub mod symbol {
     pub const SETTINGS: &str = "\u{e713}";
     pub const PREVIEW: &str = "\u{e8a1}";
     pub const BACK: &str = "\u{e72b}";
-    pub const COLOR: &str = "\u{e790}";
     pub const DRIVE: &str = "\u{eda2}";
     pub const FILTER: &str = "\u{e71c}";
     pub const LINK: &str = "\u{e71b}";
-    pub const HELP: &str = "\u{e897}";
+    pub const BRUSH: &str = "\u{e771}";
+    pub const KEYBOARD: &str = "\u{e765}";
     pub const INFO: &str = "\u{e946}";
     pub const UP: &str = "\u{e70e}";
     pub const DOWN: &str = "\u{e70d}";

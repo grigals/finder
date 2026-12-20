@@ -191,7 +191,8 @@ fn matching<'a>(
 }
 
 pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
-    kit::field(ui, &mut page.help, symbol::SEARCH, "Find in help", 300.0);
+    let width = ui.available_width();
+    kit::field(ui, &mut page.help, symbol::SEARCH, "Find in help", width);
     ui.add_space(6.0);
     let mut any = false;
     for (name, rows) in [
@@ -205,27 +206,30 @@ pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
         any = true;
         kit::heading(ui, name);
         kit::card(ui, |ui| {
-            let left = (ui.available_width() * 0.4).min(270.0);
-            for (k, (a, b)) in found.into_iter().enumerate() {
+            for (k, (keys, what)) in found.into_iter().enumerate() {
                 if k > 0 {
                     kit::line(ui);
                 }
+                // The words at the left, the keys at the right; what is written as syntax is one cap.
+                let pieces = if name == "Search syntax" {
+                    vec![((*keys).to_string(), true)]
+                } else {
+                    kit::key_pieces(keys)
+                };
                 ui.horizontal(|ui| {
-                    ui.set_min_height(30.0);
-                    let width = ui.available_width();
-                    for (t, w) in [
-                        (egui::RichText::new(*a).monospace(), left),
-                        (egui::RichText::new(*b), width - left - 8.0),
-                    ] {
-                        ui.allocate_ui_with_layout(
-                            vec2(w, 30.0),
-                            Layout::left_to_right(Align::Center),
-                            |ui| {
-                                ui.set_min_width(w);
-                                ui.add(egui::Label::new(t).wrap());
-                            },
-                        );
-                    }
+                    ui.set_min_height(44.0);
+                    let all = ui.available_width();
+                    let caps = kit::keys_width(ui, &pieces).min(all * 0.6);
+                    ui.allocate_ui_with_layout(
+                        vec2((all - caps - 16.0).max(60.0), 44.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(*what)).wrap());
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        kit::keys(ui, &pieces);
+                    });
                 });
             }
         });
@@ -399,18 +403,25 @@ impl App {
     pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
         let p = pal();
         let state = self.update_state(s.update_checked, &s.update_from);
-        kit::card(ui, |ui| {
-            if let Some(act) = kit::update_card(ui, "Finder", VERSION, &state, false) {
-                self.update_act(&ui.ctx().clone(), act, &s.update_from, s.update_early);
-            }
-        });
+        // 56 high: the medal and its two lines, with 8 above and below.
+        egui::Frame::new()
+            .fill(p.card)
+            .stroke(egui::Stroke::new(1.0, p.line))
+            .corner_radius(egui::CornerRadius::same(12))
+            .inner_margin(egui::Margin::symmetric(16, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if let Some(act) = kit::update_card(ui, "Finder", VERSION, &state, false) {
+                    self.update_act(&ui.ctx().clone(), act, &s.update_from, s.update_early);
+                }
+            });
         let before = (s.update_early, s.update_from.clone());
         kit::group(ui, "", |ui| {
             kit::switch(
                 ui,
                 &mut s.updates,
                 "Check automatically",
-                "Once a day, when Finder starts",
+                "Once a day; nothing is downloaded until you choose",
             );
             kit::switch(
                 ui,
@@ -421,7 +432,7 @@ impl App {
             let more = "Where releases are published, as owner/name";
             kit::row(ui, "GitHub address", more, |ui| {
                 let mut text = page.from.clone().unwrap_or_else(|| s.update_from.clone());
-                let r = kit::field(ui, &mut text, symbol::LINK, "owner/name", 230.0);
+                let r = kit::field(ui, &mut text, symbol::LINK, "owner/name", 200.0);
                 let good = update::address(&text);
                 let (icon, tint) = if good.is_some() {
                     (symbol::CHECK, p.ok)
@@ -455,7 +466,7 @@ impl App {
         kit::dim(
             ui,
             if s.update_from == update::project() {
-                "Updates install only when you choose, from Finder's own releases, after the download is checked against GitHub's checksum."
+                "Every download is checked against its published checksum before it is installed. Nothing installs unless you choose."
             } else {
                 "Releases from another address are only shown, never installed."
             },
@@ -465,16 +476,19 @@ impl App {
     pub(super) fn about(&mut self, ui: &mut egui::Ui, page: &mut Page) {
         kit::card(ui, |ui| {
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), egui::Sense::hover());
                 theme::logo(ui, r);
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Finder").heading());
+                    ui.label(
+                        egui::RichText::new("Finder")
+                            .font(theme::bold(&pal(), 8.0))
+                            .color(pal().text),
+                    );
                     kit::dim(
                         ui,
-                        format!("Version {VERSION}  ·  a fast file search for Windows"),
+                        format!("Version {VERSION} · a fast file search for Windows"),
                     );
                 });
             });
@@ -484,7 +498,7 @@ impl App {
                 shell::open_web(&format!("{PROJECT}{path}"));
             }
         };
-        kit::group(ui, "", |ui| {
+        kit::group(ui, "Project", |ui| {
             let at = PROJECT.trim_start_matches("https://");
             kit::row(ui, "Source and releases", at, |ui| web(ui, ""));
             let n = self.e.index.read().alive as u64;
@@ -495,9 +509,18 @@ impl App {
                 }
             });
         });
-        kit::group(ui, "", |ui| {
+        kit::group(ui, "Licences", |ui| {
+            kit::row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
+            kit::row(
+                ui,
+                "Third-party licences",
+                "Of the libraries Finder is built from",
+                |ui| web(ui, "/blob/main/THIRD-PARTY-LICENSES.txt"),
+            );
+        });
+        kit::group(ui, "Support", |ui| {
             kit::row(ui, "Report a problem", "On GitHub", |ui| web(ui, "/issues"));
-            let more = "Nothing in them names your files, drives or folders";
+            let more = "Nothing names your files, drives or folders";
             kit::row(ui, "Details for a report", more, |ui| {
                 let done = page.copied == Some("details");
                 let (icon, word) = if done {
@@ -515,14 +538,13 @@ impl App {
                 }
             });
             if let Some(d) = crate::crash::dir().filter(|d| d.exists()) {
-                let more = "They can contain file names; check them before sharing";
+                let more = "They stay on this PC; at most 10, for 30 days";
                 kit::row(ui, "Crash reports", more, |ui| {
                     if kit::button(ui, symbol::FOLDER, "Open folder", Look::Secondary, true) {
                         shell::explore(&d.to_string_lossy());
                     }
                 });
             }
-            kit::row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
         });
     }
 
@@ -552,6 +574,24 @@ fn details(v: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Caps for the keys, a weak plus between the keys of one combination, a weak slash between alternatives.
+    #[test]
+    fn shortcuts_become_caps() {
+        let text = |spec| {
+            kit::key_pieces(spec)
+                .into_iter()
+                .map(|(t, cap)| if cap { format!("[{t}]") } else { t })
+                .collect::<String>()
+        };
+        assert_eq!(text("Ctrl+Shift+V"), "[Ctrl]+[Shift]+[V]");
+        assert_eq!(text("F5 / F8"), "[F5]/[F8]");
+        assert_eq!(text("Ctrl+Plus / Ctrl+Comma"), "[Ctrl]+[+]/[Ctrl]+[,]");
+        for (keys, _) in KEYS {
+            assert!(kit::key_pieces(keys).iter().any(|p| p.1), "{keys}");
+            assert!(!keys.contains(", "), "{keys}");
+        }
+    }
 
     #[test]
     fn finds_in_help() {

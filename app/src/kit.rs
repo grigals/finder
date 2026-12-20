@@ -1,6 +1,7 @@
 //! The widgets the grigals apps share: buttons, switches, cards and rows, and the search over the rows of Settings.
 //!
 //! Source of truth: paste-history ui.rs kit. Change there first.
+use crate::settings::{SIZE_LEAST, SIZE_MOST};
 use crate::theme::{self, alpha, body, bold, icon_at, mix, pal, wide};
 use crate::ui::{icon_button, symbol};
 use eframe::egui::{
@@ -53,7 +54,8 @@ pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Look, on: bool) -> boo
     resp.clicked()
 }
 
-/// A slider with its number, in the colours of the kit. `true` when it was moved.
+/// A slider with its number in a box at its left: a filled track and a round thumb, dimmed when it does not apply.
+/// `true` when it was moved.
 pub fn slider<N: egui::emath::Numeric>(
     ui: &mut Ui,
     value: &mut N,
@@ -61,23 +63,82 @@ pub fn slider<N: egui::emath::Numeric>(
     suffix: &str,
 ) -> bool {
     let p = pal();
-    ui.scope(|ui| {
-        ui.spacing_mut().slider_width = 130.0;
-        let v = ui.visuals_mut();
-        v.selection.bg_fill = p.accent;
-        for x in [
-            &mut v.widgets.inactive,
-            &mut v.widgets.hovered,
-            &mut v.widgets.active,
-        ] {
-            x.bg_fill = mix(p.solid, p.text, 0.14);
-            x.fg_stroke = Stroke::new(2.0, p.accent);
-        }
-        ui.add(egui::Slider::new(value, range).suffix(suffix))
-            .changed()
-    })
-    .inner
+    let on = ui.is_enabled();
+    let (least, most) = (range.start().to_f64(), range.end().to_f64());
+    let was = value.to_f64();
+    let (r, resp) = ui.allocate_exact_size(vec2(SLIDER, 30.0), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::slider(on, was, ""));
+    let (from, to) = (r.left() + THUMB, r.right() - THUMB);
+    let mut now = was;
+    if let Some(at) = resp.interact_pointer_pos().filter(|_| on) {
+        let k = f64::from(((at.x - from) / (to - from)).clamp(0.0, 1.0));
+        now = least + k * (most - least);
+    }
+    if resp.has_focus() && on {
+        let step = ui.input(|i| {
+            i64::from(i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp))
+                - i64::from(
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown),
+                )
+        });
+        now = (now + step as f64).clamp(least, most);
+    }
+    if N::INTEGRAL {
+        now = now.round();
+    }
+    if now != was {
+        *value = N::from_f64(now);
+    }
+    let k = if most > least {
+        ((now - least) / (most - least)) as f32
+    } else {
+        0.0
+    };
+    let fade = |c: Color32| if on { c } else { alpha(c, 90) };
+    let x = from + (to - from) * k;
+    let y = r.center().y;
+    let track = |a: f32, b: f32| Rect::from_min_max(pos2(a, y - 2.0), pos2(b, y + 2.0));
+    let paint = ui.painter();
+    paint.rect_filled(
+        track(r.left() + THUMB / 2.0, r.right() - THUMB / 2.0),
+        2.0,
+        fade(mix(p.solid, p.text, 0.18)),
+    );
+    paint.rect_filled(track(r.left() + THUMB / 2.0, x), 2.0, fade(p.accent));
+    let hot = on && (resp.hovered() || resp.dragged() || resp.has_focus());
+    if hot {
+        paint.circle_filled(pos2(x, y), THUMB + 3.0, alpha(p.accent, 50));
+    }
+    paint.circle_filled(pos2(x, y), THUMB, fade(p.accent));
+    paint.circle_stroke(pos2(x, y), THUMB, Stroke::new(2.0, fade(p.solid)));
+    // The number, in a box of its own, at the left of the slider.
+    let (b, _) = ui.allocate_exact_size(vec2(64.0, 30.0), Sense::hover());
+    let text = if suffix.is_empty() {
+        format!("{now}")
+    } else {
+        format!("{now} {suffix}")
+    };
+    let paint = ui.painter();
+    paint.rect(
+        b,
+        8.0,
+        fade(p.card),
+        Stroke::new(1.0, fade(p.line)),
+        StrokeKind::Inside,
+    );
+    paint.text(
+        b.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        body(&p, 0.0),
+        fade(p.text),
+    );
+    now != was
 }
+
+/// The width of a slider, and the radius of its thumb.
+const SLIDER: f32 = 160.0;
+const THUMB: f32 = 8.0;
 
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let p = pal();
@@ -219,6 +280,29 @@ pub fn stepper(ui: &mut Ui, v: &mut u8, range: RangeInclusive<u8>, usual: u8, na
     *v != was
 }
 
+/// The size of everything in the window as a share, 70 to 200 percent, a step of ten at a time; the number puts the
+/// usual one back. Right to left, as in every settings row. `true` when it was changed.
+pub fn size_stepper(ui: &mut Ui, zoom: &mut f32) -> bool {
+    let was = (*zoom * 10.0).round() as i32 * 10;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let mut to = was;
+    for (icon, what, step) in [
+        (symbol::ADD, "Larger", 10),
+        (symbol::REMOVE, "Smaller", -10),
+    ] {
+        ui.add_enabled_ui((SIZE_LEAST..=SIZE_MOST).contains(&(was + step)), |ui| {
+            if icon_button(ui, icon, &format!("{what} size"), false).clicked() {
+                to = was + step;
+            }
+        });
+        if step == 10 && theme::chip(ui, &format!("{was} %"), false) {
+            to = 100;
+        }
+    }
+    *zoom = to as f32 / 100.0;
+    to != was
+}
+
 /// How far a download has come, from nothing to 1.
 pub fn progress(ui: &mut Ui, k: f32) {
     let p = pal();
@@ -232,24 +316,38 @@ pub fn progress(ui: &mut Ui, k: f32) {
 
 /// A surface for what belongs together.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    padded(ui, 12, add)
+}
+
+/// A card with `up` above and below what is in it. Rows have that room in themselves.
+fn padded<R>(ui: &mut Ui, up: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
     let p = pal();
-    Frame::new()
+    let r = Frame::new()
         .fill(p.card)
         .stroke(Stroke::new(1.0, p.line))
         .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(16, 12))
+        .inner_margin(Margin::symmetric(16, up))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
         })
-        .inner
+        .inner;
+    // With the space between items, 8 points between cards.
+    ui.add_space(2.0);
+    r
 }
 
 /// A small heading over a card.
 pub fn heading(ui: &mut Ui, text: &str) {
     let p = pal();
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(text).font(bold(&p, -1.0)).color(p.dim));
+    // 20 above, with the space between items, and 8 below.
+    ui.add_space(14.0);
+    ui.label(
+        egui::RichText::new(text)
+            .font(bold(&p, -2.0))
+            .color(p.faint),
+    );
+    ui.add_space(2.0);
 }
 
 /// A line of small print.
@@ -284,7 +382,7 @@ pub fn row(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
             .response
             .rect
     } else {
-        ui.scope(|ui| card(ui, |ui| row_words(ui, title, about, add)))
+        ui.scope(|ui| padded(ui, 0, |ui| row_words(ui, title, about, add)))
             .response
             .rect
     };
@@ -302,13 +400,14 @@ pub fn switch(ui: &mut Ui, on: &mut bool, title: &str, about: &str) -> bool {
 
 fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let p = pal();
+    // At least 56 high with a hint under the title, 44 with the title alone.
+    let high = if about.is_empty() { ROW_ALONE } else { ROW };
     ui.horizontal(|ui| {
+        ui.set_min_height(high);
         let full = ui.available_width();
-        ui.allocate_ui_with_layout(vec2(wide(full), 38.0), Layout::top_down(Align::Min), |ui| {
+        let words = Layout::top_down(Align::Min).with_main_align(Align::Center);
+        ui.allocate_ui_with_layout(vec2(wide(full), high), words, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            if about.is_empty() {
-                ui.add_space(8.0);
-            }
             ui.label(egui::RichText::new(title).font(body(&p, 0.0)).color(p.text));
             if !about.is_empty() {
                 ui.label(
@@ -321,6 +420,10 @@ fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
+
+/// How high a row is, with a hint under its title and without.
+pub const ROW: f32 = 56.0;
+pub const ROW_ALONE: f32 = 44.0;
 
 /// Marks a card whose rows share it.
 const GROUP: &str = "settings-group";
@@ -335,10 +438,95 @@ pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag()), add);
         return;
     }
-    card(ui, |ui| {
+    padded(ui, 0, |ui| {
         let tag = tag();
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag), add);
     });
+}
+
+/// What a shortcut is drawn as: the keys of a combination in caps with a weak "+" between them, and combinations that
+/// are alternatives with a weak "/" between them. Each piece says whether it is a cap. `Plus` and `Comma` stand for
+/// those keys, as they would be hard to tell from the signs between the caps.
+pub fn key_pieces(spec: &str) -> Vec<(String, bool)> {
+    let mut out = vec![];
+    for (k, alt) in spec.split(" / ").enumerate() {
+        if k > 0 {
+            out.push(("/".to_string(), false));
+        }
+        if alt == "…" {
+            out.push((alt.to_string(), false));
+            continue;
+        }
+        for (j, key) in alt.split('+').enumerate() {
+            if j > 0 {
+                out.push(("+".to_string(), false));
+            }
+            let key = match key {
+                "Plus" => "+",
+                "Comma" => ",",
+                other => other,
+            };
+            out.push((key.to_string(), true));
+        }
+    }
+    out
+}
+
+/// The room between a cap and a sign.
+const KEY_GAP: f32 = 6.0;
+
+/// How wide `key_pieces` come out. `whole` is a text drawn as one cap.
+fn key_widths(ui: &Ui, pieces: &[(String, bool)]) -> Vec<f32> {
+    let p = pal();
+    let font = body(&p, -2.0);
+    pieces
+        .iter()
+        .map(|(t, cap)| {
+            let w = ui
+                .painter()
+                .layout_no_wrap(t.clone(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x;
+            if *cap { (w + 16.0).max(26.0) } else { w }
+        })
+        .collect()
+}
+
+/// How wide a shortcut is when drawn by `keys`.
+pub fn keys_width(ui: &Ui, pieces: &[(String, bool)]) -> f32 {
+    key_widths(ui, pieces).iter().sum::<f32>()
+        + KEY_GAP * 2.0 * pieces.len().saturating_sub(1) as f32
+}
+
+/// A shortcut as caps: a rounded box with a fine border and a faint fill around each key.
+pub fn keys(ui: &mut Ui, pieces: &[(String, bool)]) {
+    let p = pal();
+    let font = body(&p, -2.0);
+    let widths = key_widths(ui, pieces);
+    let all = keys_width(ui, pieces);
+    let (r, _) = ui.allocate_exact_size(vec2(all, 24.0), Sense::hover());
+    let mut x = r.left();
+    for ((text, cap), w) in pieces.iter().zip(widths) {
+        let box_ = Rect::from_min_size(pos2(x, r.top()), vec2(w, 24.0));
+        if *cap {
+            ui.painter().rect(
+                box_,
+                6.0,
+                alpha(p.text, 12),
+                Stroke::new(1.0, p.line),
+                StrokeKind::Inside,
+            );
+        }
+        let colour = if *cap { p.text } else { p.faint };
+        ui.painter().text(
+            box_.center(),
+            egui::Align2::CENTER_CENTER,
+            text,
+            font.clone(),
+            colour,
+        );
+        x += w + KEY_GAP * 2.0;
+    }
 }
 
 /// A line between two rows.
@@ -537,7 +725,7 @@ pub fn medal(ui: &mut Ui, size: f32, icon: &str, colour: Color32) {
 }
 
 /// The state of an update, in the same words, medal and button in every app: the medal, a title with a line under
-/// it, the button on the right and, while it downloads, the bar. The card is 42 points high at the medal; `banner`
+/// it, the button on the right and, while it downloads, the bar. The card is 56 points high with 8 points of padding above and below (see `pages::updates`); `banner`
 /// makes it smaller for a bar above a page. The person's choice, if any.
 pub fn update_card(
     ui: &mut Ui,
@@ -549,7 +737,7 @@ pub fn update_card(
     let p = pal();
     let (title, line) = state.words(app, current);
     let (icon, colour) = state.medal();
-    let size = if banner { 32.0 } else { 42.0 };
+    let size = if banner { 32.0 } else { 40.0 };
     let mut act = None;
     ui.horizontal(|ui| {
         medal(ui, size, icon, colour);

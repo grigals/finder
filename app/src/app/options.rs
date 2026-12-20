@@ -24,7 +24,7 @@ const TABS: [(Tab, &str, &str, &str); 10] = [
     (
         Tab::Appearance,
         "Appearance",
-        symbol::COLOR,
+        symbol::BRUSH,
         "Colours, glass and size",
     ),
     (
@@ -54,7 +54,7 @@ const TABS: [(Tab, &str, &str, &str); 10] = [
     (
         Tab::Help,
         "Shortcuts",
-        symbol::HELP,
+        symbol::KEYBOARD,
         "Keyboard shortcuts and search syntax",
     ),
     (
@@ -190,6 +190,30 @@ pub(super) const PAGE: egui::Margin = egui::Margin {
     bottom: 12,
 };
 
+/// The widest a page of settings gets.
+const COLUMN: f32 = 720.0;
+/// The least room left empty at each side of the column when the window is narrow.
+const MARGIN: f32 = 32.0;
+
+/// Where the column goes in `room`: in the middle, as wide as `COLUMN` but with `MARGIN` at each side.
+fn column_rect(room: egui::Rect) -> egui::Rect {
+    let wide = COLUMN.min((room.width() - 2.0 * MARGIN).max(1.0));
+    let left = room.left() + (room.width() - wide) / 2.0;
+    egui::Rect::from_min_size(
+        egui::pos2(left, room.top()),
+        egui::vec2(wide, room.height()),
+    )
+}
+
+/// Puts what `add` draws in the column.
+fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let rect = column_rect(ui.available_rect_before_wrap());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_width(rect.width());
+        add(ui);
+    });
+}
+
 impl App {
     /// Shown instead of the search while the options are open. True when it was.
     pub(super) fn options(&mut self, ui: &mut egui::Ui) -> bool {
@@ -210,7 +234,7 @@ impl App {
             let narrow = theme::side_narrow(s.side_narrow, room);
             theme::side_panel("options", narrow).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                theme::side_button(ui, &mut s.side_narrow, room);
+                theme::side_button(ui, &mut s.side_narrow, room, "Settings");
                 leave |= theme::nav(ui, symbol::BACK, "Back to search", None, false)
                     .on_hover_text("Esc")
                     .clicked();
@@ -230,9 +254,22 @@ impl App {
                 }
             });
         }
-        egui::CentralPanel::default()
-            .frame(self.paper(wide).inner_margin(PAGE))
-            .show(ui, |ui| {
+        let panel = self
+            .paper(wide)
+            .outer_margin(egui::Margin {
+                left: if wide { 4 } else { 12 },
+                right: 12,
+                top: 12,
+                bottom: 12,
+            })
+            .inner_margin(egui::Margin {
+                left: 0,
+                right: 0,
+                top: 16,
+                bottom: 12,
+            });
+        egui::CentralPanel::default().frame(panel).show(ui, |ui| {
+            column(ui, |ui| {
                 if !wide {
                     ui.horizontal_wrapped(|ui| {
                         leave |= back(ui);
@@ -261,11 +298,9 @@ impl App {
                 egui::ScrollArea::vertical()
                     .id_salt(name)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_max_width(ui.available_width().min(760.0));
-                        self.show_page(ui, page.tab, &mut s, &mut page);
-                    });
+                    .show(ui, |ui| self.show_page(ui, page.tab, &mut s, &mut page));
             });
+        });
         if let Some(t) = page.next.take() {
             page.go(t);
         }
@@ -572,7 +607,6 @@ impl App {
             .id_salt("findings")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(760.0));
                 kit::group(ui, "", |ui| {
                     for (t, name, f) in &hits {
                         let place = if f.group.is_empty() {
@@ -631,7 +665,7 @@ pub(super) fn back(ui: &mut egui::Ui) -> bool {
 
 /// Theme, colour, glass and the size of text, and nothing else.
 fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
-    kit::group(ui, "", |ui| {
+    kit::group(ui, "Colours", |ui| {
         kit::row(ui, "Theme", "", |ui| {
             let all = [
                 (Theme::System, "Same as Windows"),
@@ -640,20 +674,33 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
             ];
             kit::segmented(ui, &mut s.theme, &all);
         });
-        kit::row(ui, "Colour", "Of what is chosen", |ui| {
+        kit::row(ui, "Accent colour", "Of what is chosen", |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            let own = !theme::ACCENTS
+                .iter()
+                .any(|a| s.accent.eq_ignore_ascii_case(a.0));
+            // Right to left, so the colour of one's own is the last of them.
+            theme::custom_swatch(ui, &mut s.accent, own);
             for (c, name) in theme::ACCENTS.into_iter().rev() {
                 if theme::swatch(ui, c, name, s.accent.eq_ignore_ascii_case(c)) {
                     s.accent = c.into();
                 }
             }
         });
+        kit::row(
+            ui,
+            "Size",
+            "Of everything in the window, in percent",
+            |ui| {
+                kit::size_stepper(ui, &mut s.zoom);
+            },
+        );
     });
     kit::group(ui, "Glass", |ui| {
         kit::row(
             ui,
             "Glass",
-            "Needs Windows 11; solid while another window is in use",
+            "Acrylic blurs what is behind, Mica takes the wallpaper's colours",
             |ui| {
                 kit::segmented(
                     ui,
@@ -668,23 +715,21 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
             },
         );
         ui.add_enabled_ui(s.glass != Glass::Off, |ui| {
+            // 0 is the clearest glass: the other way round from what is kept, which is how much shows through.
+            let mut solid = 100 - s.clear.min(100);
             percent(
                 ui,
-                &mut s.clear,
+                &mut solid,
                 "See-through",
-                "Glance has its own setting",
+                "0 is the clearest glass, 100 nearly solid",
             );
+            s.clear = 100 - solid;
         });
     });
     kit::group(ui, "Text", |ui| {
-        kit::row(
-            ui,
-            "Text size",
-            "Of everything, from the search box to the results",
-            |ui| {
-                kit::stepper(ui, &mut s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
-            },
-        );
+        kit::row(ui, "Text size", "Of the list of results", |ui| {
+            kit::stepper(ui, &mut s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
+        });
     });
 }
 
@@ -719,6 +764,18 @@ mod tests {
     use super::*;
     use crate::settings::Settings;
 
+    /// The column is in the middle, at most 720 wide, and keeps 32 free at each side in a narrow window.
+    #[test]
+    fn the_column_is_centred() {
+        let room = |w: f32| egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(w, 500.0));
+        let wide = column_rect(room(1200.0));
+        assert_eq!(wide.width(), 720.0);
+        assert_eq!(wide.left() - 100.0, 1200.0 - wide.right() + 100.0);
+        let narrow = column_rect(room(500.0));
+        assert_eq!(narrow.left() - 100.0, 32.0);
+        assert_eq!(narrow.width(), 436.0);
+    }
+
     /// Every page has something to find, and none is there twice.
     #[test]
     fn pages_are_listed_once() {
@@ -750,7 +807,14 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            ["Theme", "Colour", "Glass", "See-through", "Text size"]
+            [
+                "Theme",
+                "Accent colour",
+                "Size",
+                "Glass",
+                "See-through",
+                "Text size"
+            ]
         );
     }
 
