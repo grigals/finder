@@ -191,7 +191,8 @@ fn matching<'a>(
 }
 
 pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
-    kit::field(ui, &mut page.help, symbol::SEARCH, "Find in help", 300.0);
+    let width = ui.available_width();
+    kit::field(ui, &mut page.help, symbol::SEARCH, "Find in help", width);
     ui.add_space(6.0);
     let mut any = false;
     for (name, rows) in [
@@ -205,27 +206,30 @@ pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
         any = true;
         kit::heading(ui, name);
         kit::card(ui, |ui| {
-            let left = (ui.available_width() * 0.4).min(270.0);
-            for (k, (a, b)) in found.into_iter().enumerate() {
+            for (k, (keys, what)) in found.into_iter().enumerate() {
                 if k > 0 {
                     kit::line(ui);
                 }
+                // The words at the left, the keys at the right; what is written as syntax is one cap.
+                let pieces = if name == "Search syntax" {
+                    vec![((*keys).to_string(), true)]
+                } else {
+                    kit::key_pieces(keys)
+                };
                 ui.horizontal(|ui| {
-                    ui.set_min_height(30.0);
-                    let width = ui.available_width();
-                    for (t, w) in [
-                        (egui::RichText::new(*a).monospace(), left),
-                        (egui::RichText::new(*b), width - left - 8.0),
-                    ] {
-                        ui.allocate_ui_with_layout(
-                            vec2(w, 30.0),
-                            Layout::left_to_right(Align::Center),
-                            |ui| {
-                                ui.set_min_width(w);
-                                ui.add(egui::Label::new(t).wrap());
-                            },
-                        );
-                    }
+                    ui.set_min_height(44.0);
+                    let all = ui.available_width();
+                    let caps = kit::keys_width(ui, &pieces).min(all * 0.6);
+                    ui.allocate_ui_with_layout(
+                        vec2((all - caps - 16.0).max(60.0), 44.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(*what)).wrap());
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        kit::keys(ui, &pieces);
+                    });
                 });
             }
         });
@@ -552,6 +556,24 @@ fn details(v: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Caps for the keys, a weak plus between the keys of one combination, a weak slash between alternatives.
+    #[test]
+    fn shortcuts_become_caps() {
+        let text = |spec| {
+            kit::key_pieces(spec)
+                .into_iter()
+                .map(|(t, cap)| if cap { format!("[{t}]") } else { t })
+                .collect::<String>()
+        };
+        assert_eq!(text("Ctrl+Shift+V"), "[Ctrl]+[Shift]+[V]");
+        assert_eq!(text("F5 / F8"), "[F5]/[F8]");
+        assert_eq!(text("Ctrl+Plus / Ctrl+Comma"), "[Ctrl]+[+]/[Ctrl]+[,]");
+        for (keys, _) in KEYS {
+            assert!(kit::key_pieces(keys).iter().any(|p| p.1), "{keys}");
+            assert!(!keys.contains(", "), "{keys}");
+        }
+    }
 
     #[test]
     fn finds_in_help() {
