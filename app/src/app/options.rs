@@ -809,14 +809,7 @@ mod tests {
             titles,
             [
                 "Theme",
-            [
-                "Theme",
                 "Accent colour",
-                "Size",
-                "Glass",
-                "See-through",
-                "Text size"
-            ]
                 "Size",
                 "Glass",
                 "See-through",
