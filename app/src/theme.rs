@@ -705,9 +705,13 @@ pub fn nav(ui: &mut Ui, icon: &str, label: &str, count: Option<String>, on: bool
     resp
 }
 
-/// How wide the words of a row are, of the room it has.
+/// The room a row keeps for its control: the address field and its mark are the widest.
+const CONTROL_ROOM: f32 = 250.0;
+
+/// How wide the words of a row are, of the room it has: all that the control leaves, so a hint
+/// stays on one line in a narrow window, and never less than half.
 pub fn wide(full: f32) -> f32 {
-    (full * 0.5).max(180.0)
+    (full - CONTROL_ROOM).max(full * 0.5).max(180.0)
 }
 
 /// The least width of a window that has a list at its side, and one that has room for its words.
