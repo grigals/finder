@@ -5,7 +5,7 @@ use crate::popup::{self, Popup};
 use crate::preview::{Item, Preview};
 use crate::query::Opts;
 use crate::search::{Order, SortKey};
-use crate::settings::{self, Glass, Settings, Theme};
+use crate::settings::{self, Glass, SIZE_LEAST, SIZE_MOST, Settings, TEXT_SIZE, Theme};
 use crate::{Args, com, shell, theme, titlebar, tray, ui, update};
 use eframe::egui::{self, Key, Modifiers};
 use std::collections::HashSet;
@@ -179,7 +179,7 @@ impl App {
     ) -> App {
         let ctx = cc.egui_ctx.clone();
         ui::fonts(&ctx, false);
-        theme::set(&settings.accent, None, settings.text_size);
+        theme::set(&settings.accent, None, TEXT_SIZE);
         theme::styles(&ctx);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let c = ctx.clone();
@@ -754,10 +754,12 @@ impl App {
             self.open_options(Tab::Help);
         }
         if hit(CTRL, Key::Plus) || hit(CTRL, Key::Equals) {
-            self.s.zoom = (self.s.zoom + 0.1).min(3.0);
+            self.s.zoom =
+                (((self.s.zoom * 10.0).round() + 1.0) / 10.0).min(SIZE_MOST as f32 / 100.0);
         }
         if hit(CTRL, Key::Minus) {
-            self.s.zoom = (self.s.zoom - 0.1).max(0.5);
+            self.s.zoom =
+                (((self.s.zoom * 10.0).round() - 1.0) / 10.0).max(SIZE_LEAST as f32 / 100.0);
         }
         if hit(CTRL, Key::Num0) {
             self.s.zoom = 1.0;
@@ -1180,7 +1182,7 @@ impl eframe::App for App {
         if theme::set(
             &self.s.accent,
             self.is_glass().then_some(100 - self.s.clear.min(100)),
-            self.s.text_size,
+            TEXT_SIZE,
         ) {
             theme::styles(&ctx);
         }

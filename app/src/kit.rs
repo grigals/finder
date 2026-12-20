@@ -1,6 +1,7 @@
 //! The widgets the grigals apps share: buttons, switches, cards and rows, and the search over the rows of Settings.
 //!
 //! Source of truth: paste-history ui.rs kit. Change there first.
+use crate::settings::{SIZE_LEAST, SIZE_MOST};
 use crate::theme::{self, alpha, body, bold, icon_at, mix, pal, wide};
 use crate::ui::{icon_button, symbol};
 use eframe::egui::{
@@ -217,6 +218,29 @@ pub fn stepper(ui: &mut Ui, v: &mut u8, range: RangeInclusive<u8>, usual: u8, na
         }
     }
     *v != was
+}
+
+/// The size of everything in the window as a share, 70 to 200 percent, a step of ten at a time; the number puts the
+/// usual one back. Right to left, as in every settings row. `true` when it was changed.
+pub fn size_stepper(ui: &mut Ui, zoom: &mut f32) -> bool {
+    let was = (*zoom * 10.0).round() as i32 * 10;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let mut to = was;
+    for (icon, what, step) in [
+        (symbol::ADD, "Larger", 10),
+        (symbol::REMOVE, "Smaller", -10),
+    ] {
+        ui.add_enabled_ui((SIZE_LEAST..=SIZE_MOST).contains(&(was + step)), |ui| {
+            if icon_button(ui, icon, &format!("{what} size"), false).clicked() {
+                to = was + step;
+            }
+        });
+        if step == 10 && theme::chip(ui, &format!("{was} %"), false) {
+            to = 100;
+        }
+    }
+    *zoom = to as f32 / 100.0;
+    to != was
 }
 
 /// How far a download has come, from nothing to 1.

@@ -71,6 +71,10 @@ impl Glass {
 /// The most results the quick search is asked for; beyond that the main window is the place to look.
 pub const MOST_RESULTS: usize = 100_000;
 
+/// The size of everything in the window, in percent.
+pub const SIZE_LEAST: i32 = 70;
+pub const SIZE_MOST: i32 = 200;
+/// The size of the text in the list of results.
 pub const TEXT_SIZE: u8 = 14;
 pub const TEXT_SIZES: std::ops::RangeInclusive<u8> = 9..=28;
 
@@ -119,7 +123,7 @@ pub struct Settings {
     pub stripes: bool,
     /// Lower rows, so that more of them fit.
     pub compact: bool,
-    /// Of the text in the results.
+    /// Of the text in the list of results; the size of everything else is `zoom`.
     pub text_size: u8,
     pub bookmarks: Vec<Bookmark>,
     pub history: Vec<String>,
@@ -311,7 +315,9 @@ impl Settings {
             // The project's address before the rename: still our own, so updates keep installing from it.
             .filter(|r| !r.eq_ignore_ascii_case("grigals/swiftfind"))
             .unwrap_or(usual.update_from);
-        s.zoom = s.zoom.clamp(0.5, 3.0);
+        s.zoom = s
+            .zoom
+            .clamp(SIZE_LEAST as f32 / 100.0, SIZE_MOST as f32 / 100.0);
         s.clear = s.clear.min(100);
         s.text_size = s.text_size.clamp(*TEXT_SIZES.start(), *TEXT_SIZES.end());
         s.glance_clear = s.glance_clear.min(100);
@@ -457,7 +463,7 @@ mod tests {
             "\u{feff}{\"zoom\":9,\"glance_keys\":\"nonsense\",\"glance_rows\":\"x\",\"glance_results\":0,\"stripes\":true,\"new\":1}".as_bytes(),
         )
         .unwrap();
-        assert_eq!((s.zoom, s.glance_rows, s.glance_results), (3.0, 10, 1));
+        assert_eq!((s.zoom, s.glance_rows, s.glance_results), (2.0, 10, 1));
         assert!(s.stripes && s.quick == SUGGESTED[0]);
         let old = Settings::read(br#"{"quick":"AltSpace"}"#).unwrap();
         assert_eq!(old.quick.to_string(), "Alt+Space");
