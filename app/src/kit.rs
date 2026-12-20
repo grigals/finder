@@ -341,6 +341,91 @@ pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// What a shortcut is drawn as: the keys of a combination in caps with a weak "+" between them, and combinations that
+/// are alternatives with a weak "/" between them. Each piece says whether it is a cap. `Plus` and `Comma` stand for
+/// those keys, as they would be hard to tell from the signs between the caps.
+pub fn key_pieces(spec: &str) -> Vec<(String, bool)> {
+    let mut out = vec![];
+    for (k, alt) in spec.split(" / ").enumerate() {
+        if k > 0 {
+            out.push(("/".to_string(), false));
+        }
+        if alt == "…" {
+            out.push((alt.to_string(), false));
+            continue;
+        }
+        for (j, key) in alt.split('+').enumerate() {
+            if j > 0 {
+                out.push(("+".to_string(), false));
+            }
+            let key = match key {
+                "Plus" => "+",
+                "Comma" => ",",
+                other => other,
+            };
+            out.push((key.to_string(), true));
+        }
+    }
+    out
+}
+
+/// The room between a cap and a sign.
+const KEY_GAP: f32 = 6.0;
+
+/// How wide `key_pieces` come out. `whole` is a text drawn as one cap.
+fn key_widths(ui: &Ui, pieces: &[(String, bool)]) -> Vec<f32> {
+    let p = pal();
+    let font = body(&p, -2.0);
+    pieces
+        .iter()
+        .map(|(t, cap)| {
+            let w = ui
+                .painter()
+                .layout_no_wrap(t.clone(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x;
+            if *cap { (w + 16.0).max(26.0) } else { w }
+        })
+        .collect()
+}
+
+/// How wide a shortcut is when drawn by `keys`.
+pub fn keys_width(ui: &Ui, pieces: &[(String, bool)]) -> f32 {
+    key_widths(ui, pieces).iter().sum::<f32>()
+        + KEY_GAP * 2.0 * pieces.len().saturating_sub(1) as f32
+}
+
+/// A shortcut as caps: a rounded box with a fine border and a faint fill around each key.
+pub fn keys(ui: &mut Ui, pieces: &[(String, bool)]) {
+    let p = pal();
+    let font = body(&p, -2.0);
+    let widths = key_widths(ui, pieces);
+    let all = keys_width(ui, pieces);
+    let (r, _) = ui.allocate_exact_size(vec2(all, 24.0), Sense::hover());
+    let mut x = r.left();
+    for ((text, cap), w) in pieces.iter().zip(widths) {
+        let box_ = Rect::from_min_size(pos2(x, r.top()), vec2(w, 24.0));
+        if *cap {
+            ui.painter().rect(
+                box_,
+                6.0,
+                alpha(p.text, 12),
+                Stroke::new(1.0, p.line),
+                StrokeKind::Inside,
+            );
+        }
+        let colour = if *cap { p.text } else { p.faint };
+        ui.painter().text(
+            box_.center(),
+            egui::Align2::CENTER_CENTER,
+            text,
+            font.clone(),
+            colour,
+        );
+        x += w + KEY_GAP * 2.0;
+    }
+}
+
 /// A line between two rows.
 pub fn line(ui: &mut Ui) {
     let c = pal().line;
