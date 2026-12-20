@@ -1,5 +1,5 @@
 //! The window that installs, updates or removes Finder. The installer and the program share it.
-use crate::kit::Look;
+use crate::kit::{self, Look};
 use crate::theme::{self, Pal, alpha, body, bold, pal};
 use crate::titlebar;
 use crate::ui::{self, symbol};
@@ -225,14 +225,14 @@ impl Wizard {
                     Task::Update => (symbol::SYNC, "Update"),
                     Task::Remove => (symbol::BIN, "Remove"),
                 };
-                start = theme::button(ui, icon, name, Look::Primary, true);
-                close = theme::button(ui, "", "Cancel", Look::Secondary, true);
+                start = kit::button(ui, icon, name, Look::Primary, true);
+                close = kit::button(ui, "", "Cancel", Look::Secondary, true);
             }
             Stage::Working => {}
-            Stage::Done => close = theme::button(ui, "", "Finish", Look::Primary, true),
+            Stage::Done => close = kit::button(ui, "", "Finish", Look::Primary, true),
             Stage::Failed(_) => {
-                start = theme::button(ui, symbol::SYNC, "Try again", Look::Primary, true);
-                close = theme::button(ui, "", "Close", Look::Secondary, true);
+                start = kit::button(ui, symbol::SYNC, "Try again", Look::Primary, true);
+                close = kit::button(ui, "", "Close", Look::Secondary, true);
             }
         }
         if start && self.pose.is_none() {
@@ -300,7 +300,7 @@ fn switch(ui: &mut Ui, on: &mut bool, title: &str, more: &str) {
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    theme::toggle(ui, on, title)
+                    kit::toggle(ui, on, title)
                 });
             });
         });

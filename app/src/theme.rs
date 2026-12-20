@@ -1,10 +1,8 @@
 //! The look of every window: colours, the backdrop, the title bar and the small controls.
-use crate::kit::Look as Kind;
 use crate::ui::{icon_font, symbol};
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Layout, Margin,
-    Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
-    ViewportCommand, pos2, vec2,
+    self, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Margin, Mesh, Pos2, Rect,
+    Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 use std::sync::{PoisonError, RwLock};
 
@@ -380,7 +378,7 @@ pub fn caption(ui: &mut Ui, r: Rect, icon: &str, name: &str, red: bool) -> bool 
         } else {
             p.card_hover
         };
-        ui.painter().rect_filled(r, 7.0, fill);
+        ui.painter().rect_filled(r, 8.0, fill);
     }
     let c = if red && hot { Color32::WHITE } else { p.dim };
     icon_at(ui, r.center(), icon, 10.0, c);
@@ -541,7 +539,7 @@ pub fn panel() -> egui::Frame {
 
 // ---------------------------------------------------------------- small controls
 
-fn mark_button(r: &Response, name: &str) {
+pub fn mark_button(r: &Response, name: &str) {
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
 }
 
@@ -556,136 +554,6 @@ pub fn one_line(ui: &Ui, at: Pos2, text: &str, font: FontId, c: Color32, width: 
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(10.0));
     let g = ui.painter().layout_job(job);
     ui.painter().galley(at - vec2(0.0, g.size().y / 2.0), g, c);
-}
-
-/// A button with words, and a symbol unless it is empty.
-pub fn button(ui: &mut Ui, icon: &str, label: &str, look: Kind, on: bool) -> bool {
-    let p = pal();
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), bold(&p, 0.0), Color32::PLACEHOLDER);
-    let iw = if icon.is_empty() { 0.0 } else { 23.0 };
-    let sense = if on { Sense::click() } else { Sense::hover() };
-    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + iw + 28.0, 34.0), sense);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, label));
-    let on = on && ui.is_enabled();
-    let hot = on && (resp.hovered() || resp.has_focus());
-    let (fill, fg, line) = match look {
-        Kind::Primary if hot => (mix(p.accent, Color32::WHITE, 0.14), p.on_accent(), p.accent),
-        Kind::Primary => (p.accent, p.on_accent(), Color32::from_white_alpha(46)),
-        Kind::Secondary if hot => (p.card_hover, p.text, alpha(p.accent, 120)),
-        Kind::Secondary => (p.card, p.text, p.line),
-    };
-    let fade = if on { 1.0 } else { 0.45 };
-    let fg = fg.gamma_multiply(fade);
-    ui.painter().rect(
-        r,
-        9.0,
-        fill.gamma_multiply(fade),
-        Stroke::new(1.0, line),
-        StrokeKind::Inside,
-    );
-    let mut x = r.left() + 14.0;
-    if !icon.is_empty() {
-        icon_at(ui, pos2(x + 7.0, r.center().y), icon, 14.0, fg);
-        x += iw;
-    }
-    ui.painter()
-        .galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg);
-    resp.clicked()
-}
-
-/// For the sliders in this part of a page.
-pub fn slider(ui: &mut Ui) {
-    let p = pal();
-    let v = ui.visuals_mut();
-    v.selection.bg_fill = p.accent;
-    let w = &mut v.widgets;
-    for x in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-        x.bg_fill = mix(p.solid, p.text, 0.14);
-        x.fg_stroke = Stroke::new(2.0, p.accent);
-    }
-}
-
-pub fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
-    let p = pal();
-    let (r, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-        resp.mark_changed();
-    }
-    let value = *on;
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), value, name)
-    });
-    let t = ui.ctx().animate_bool(resp.id, *on);
-    let off = if p.dark {
-        Color32::from_white_alpha(34)
-    } else {
-        alpha(Color32::from_rgb(30, 40, 70), 46)
-    };
-    let paint = ui.painter();
-    paint.rect_filled(r, 12.0, off);
-    paint.rect_filled(r, 12.0, p.accent.gamma_multiply(t));
-    if resp.has_focus() {
-        paint.rect_stroke(
-            r.expand(2.0),
-            14.0,
-            Stroke::new(1.5, p.accent),
-            StrokeKind::Outside,
-        );
-    }
-    let x = egui::lerp(r.left() + 12.0..=r.right() - 12.0, t);
-    let knob = match (*on, p.dark) {
-        (true, _) => p.on_accent(),
-        (_, true) => p.text,
-        _ => Color32::WHITE,
-    };
-    paint.circle_filled(pos2(x, r.center().y), 8.0, knob);
-    resp
-}
-
-/// A row of choices where one is picked; true when another one is.
-pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, items: &[(T, &str)]) -> bool {
-    let p = pal();
-    let words: Vec<_> = items
-        .iter()
-        .map(|i| {
-            let font = body(&p, 0.0);
-            ui.painter()
-                .layout_no_wrap(i.1.to_string(), font, Color32::PLACEHOLDER)
-        })
-        .collect();
-    let total: f32 = words.iter().map(|g| g.size().x + 26.0).sum::<f32>() + 6.0;
-    let (r, all) = ui.allocate_exact_size(vec2(total, 34.0), Sense::hover());
-    let back = if p.dark {
-        Color32::from_black_alpha(64)
-    } else {
-        alpha(Color32::from_rgb(30, 40, 70), 20)
-    };
-    ui.painter().rect_filled(r, 9.0, back);
-    let mut x = r.left() + 3.0;
-    let mut changed = false;
-    for (g, (v, name)) in words.into_iter().zip(items) {
-        let w = g.size().x + 26.0;
-        let cell = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, 28.0));
-        x += w;
-        let resp = ui.interact(cell, all.id.with(*name), Sense::click());
-        let on = *value == *v;
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *name));
-        if resp.clicked() && !on {
-            *value = *v;
-            changed = true;
-        }
-        if on {
-            ui.painter().rect_filled(cell, 7.0, p.accent);
-        } else if resp.hovered() || resp.has_focus() {
-            ui.painter().rect_filled(cell, 7.0, p.card_hover);
-        }
-        let fg = if on { p.on_accent() } else { p.dim };
-        ui.painter().galley(cell.center() - g.size() / 2.0, g, fg);
-    }
-    changed
 }
 
 /// A colour to choose.
@@ -719,7 +587,7 @@ pub fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
         (p.card, p.line, p.dim)
     };
     ui.painter()
-        .rect(r, 14.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+        .rect(r, 8.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
     ui.painter().galley(r.center() - g.size() / 2.0, g, fg);
     resp.clicked()
 }
@@ -731,11 +599,11 @@ pub fn nav(ui: &mut Ui, icon: &str, label: &str, count: Option<String>, on: bool
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     if on {
-        ui.painter().rect_filled(r, 9.0, p.soft());
+        ui.painter().rect_filled(r, 8.0, p.soft());
         let bar = Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 16.0));
         ui.painter().rect_filled(bar, 2.0, p.accent);
     } else if resp.hovered() || resp.has_focus() {
-        ui.painter().rect_filled(r, 9.0, p.card_hover);
+        ui.painter().rect_filled(r, 8.0, p.card_hover);
     }
     let y = r.center().y;
     let tint = if on { p.accent } else { p.dim };
@@ -765,6 +633,11 @@ pub fn nav(ui: &mut Ui, icon: &str, label: &str, count: Option<String>, on: bool
     let x = r.left() + 40.0;
     one_line(ui, pos2(x, y), label, font, ink, end - x);
     resp
+}
+
+/// How wide the words of a row are, of the room it has.
+pub fn wide(full: f32) -> f32 {
+    (full * 0.5).max(180.0)
 }
 
 /// The least width of a window that has a list at its side, and one that has room for its words.
@@ -804,7 +677,7 @@ pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32) {
     let p = pal();
     let hot = resp.hovered() || resp.has_focus();
     if hot {
-        ui.painter().rect_filled(r, 9.0, p.card_hover);
+        ui.painter().rect_filled(r, 8.0, p.card_hover);
     }
     let c = if hot { p.text } else { p.dim };
     icon_at(ui, r.center(), symbol::LIST, 15.0, c);
@@ -836,45 +709,6 @@ pub fn nav_heading(ui: &mut Ui, text: &str) {
                 .color(p.faint),
         );
     });
-}
-
-/// The frame of a place to write in.
-pub fn well(ui: &Ui, r: Rect, focused: bool) {
-    let p = pal();
-    let line = if focused {
-        Stroke::new(1.5, alpha(p.accent, 190))
-    } else {
-        Stroke::new(1.0, p.line)
-    };
-    ui.painter()
-        .rect(r, 10.0, p.well(), line, StrokeKind::Inside);
-}
-
-/// A place to write in, with a symbol in front.
-pub fn field(ui: &mut Ui, text: &mut String, icon: &str, hint: &str, width: f32) -> Response {
-    let p = pal();
-    let (r, outer) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
-    let id = outer.id.with("field");
-    let focused = ui.memory(|m| m.has_focus(id));
-    well(ui, r, focused);
-    let tint = if focused { p.accent } else { p.faint };
-    icon_at(ui, pos2(r.left() + 19.0, r.center().y), icon, 14.0, tint);
-    let inner = Rect::from_min_max(r.min + vec2(36.0, 0.0), r.max - vec2(12.0, 0.0));
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(inner)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
-    child.add(
-        egui::TextEdit::singleline(text)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .align(Align2::LEFT_CENTER)
-            .min_size(vec2(0.0, 34.0))
-            .margin(Margin::ZERO)
-            .hint_text(egui::RichText::new(hint).color(p.faint))
-            .desired_width(inner.width()),
-    )
 }
 
 #[cfg(test)]

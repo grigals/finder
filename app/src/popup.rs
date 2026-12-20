@@ -479,7 +479,7 @@ impl Popup {
             if locate {
                 end = place.left() - 8.0;
                 if lit {
-                    p.rect_filled(place, 6.0, edge);
+                    p.rect_filled(place, 8.0, edge);
                 }
                 let line = egui::Stroke::new(1.5, if lit { strong } else { soft });
                 let c = place.center();

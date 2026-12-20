@@ -1,15 +1,15 @@
 //! The page that looks for duplicate files in chosen folders.
 use super::menu::window;
-use super::options::{PAGE, back, card, heading, line, places, row};
+use super::options::{PAGE, back, places};
 use super::{App, Dialog};
 use crate::duplicates::{
     At, Copy, Group, Keep, Outcome, Progress, Report, Want, choose, extensions, find, remove, tidy,
     usable,
 };
-use crate::kit::Look;
+use crate::kit::{self, Look};
 use crate::preview::{Item, Preview};
 use crate::query::{AUDIO, DOC, EXE, PIC, VIDEO, ZIP};
-use crate::theme::{self, body, bold, pal};
+use crate::theme::{body, bold, pal};
 use crate::ui::{accent, compact_menu, icon_font, menu_item, paint_button, shade, symbol};
 use crate::{recycle, shell};
 use eframe::egui::{
@@ -323,13 +323,12 @@ impl Page {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(760.0));
-                heading(ui, "Folders to look in");
+                kit::heading(ui, "Folders to look in");
                 ui.push_id("in", |ui| {
                     places(ui, &mut self.folders, &mut self.folder, "None yet")
                 });
-                heading(ui, "What to look for");
-                card(ui, |ui| {
-                    row(ui, "Size", "", |ui| {
+                kit::group(ui, "What to look for", |ui| {
+                    kit::row(ui, "Size", "", |ui| {
                         egui::ComboBox::from_id_salt("size")
                             .width(150.0)
                             .selected_text(SIZES[self.size].0)
@@ -339,8 +338,7 @@ impl Page {
                                 }
                             });
                     });
-                    line(ui);
-                    row(ui, "Kind", "", |ui| {
+                    kit::row(ui, "Kind", "", |ui| {
                         egui::ComboBox::from_id_salt("kind")
                             .width(150.0)
                             .selected_text(KINDS[self.kind].0)
@@ -351,8 +349,7 @@ impl Page {
                             });
                     });
                     if self.kind == CHOSEN {
-                        line(ui);
-                        row(ui, "File types", "Separated by semicolons", |ui| {
+                        kit::row(ui, "File types", "Separated by semicolons", |ui| {
                             let edit = egui::TextEdit::singleline(&mut self.types)
                                 .hint_text("exe; dll; msi")
                                 .desired_width(150.0);
@@ -360,7 +357,7 @@ impl Page {
                         });
                     }
                 });
-                heading(ui, "Folders to leave out");
+                kit::heading(ui, "Folders to leave out");
                 ui.push_id("out", |ui| {
                     places(ui, &mut self.skip, &mut self.skipped, "None")
                 });
@@ -404,19 +401,14 @@ impl Page {
             _ => return,
         };
         let stopping = cancel.load(Relaxed);
-        card(ui, |ui| {
-            ui.add_space(10.0);
+        kit::card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(if stopping { "Stopping..." } else { &text });
             });
             ui.add_space(4.0);
             if let Some(s) = share {
-                let bar = egui::ProgressBar::new(s.clamp(0.0, 1.0))
-                    .desired_height(6.0)
-                    .fill(accent());
-                ui.add(bar);
-                ui.add_space(4.0);
+                kit::progress(ui, s);
             }
             if ui
                 .add_enabled(!stopping, egui::Button::new("Cancel"))
@@ -451,7 +443,7 @@ impl Page {
 
     fn tools(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if theme::button(ui, symbol::SEARCH, "New scan", Look::Secondary, true) {
+            if kit::button(ui, symbol::SEARCH, "New scan", Look::Secondary, true) {
                 self.now = Now::Asking;
             }
             let any = !self.report.groups.is_empty();
@@ -662,7 +654,7 @@ impl Page {
     fn news(&mut self, ui: &mut egui::Ui) {
         let Some((t, left)) = &self.said else { return };
         let mut close = false;
-        card(ui, |ui| {
+        kit::card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(34.0);
                 let width = (ui.available_width() - 70.0).max(80.0);
@@ -822,7 +814,7 @@ impl Page {
             ui.horizontal(|ui| {
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
                 go = primary(ui, symbol::BIN, "Move to Recycle Bin", true) || enter;
-                no = theme::button(ui, "", "Cancel", Look::Secondary, true);
+                no = kit::button(ui, "", "Cancel", Look::Secondary, true);
             });
         });
         if go || no || !open {
@@ -859,7 +851,7 @@ impl Page {
             ui.horizontal(|ui| {
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
                 go = primary(ui, "", "Select all copies", true) || enter;
-                no = theme::button(ui, "", "Cancel", Look::Secondary, true);
+                no = kit::button(ui, "", "Cancel", Look::Secondary, true);
             });
         });
         if go {
@@ -909,7 +901,7 @@ impl Page {
             ui.horizontal(|ui| {
                 let some = !self.pattern.trim().is_empty();
                 go |= primary(ui, "", "Select", some);
-                no = theme::button(ui, "", "Cancel", Look::Secondary, true);
+                no = kit::button(ui, "", "Cancel", Look::Secondary, true);
             });
         });
         if go && !self.pattern.trim().is_empty() {
@@ -995,7 +987,7 @@ fn on_accent() -> Color32 {
 
 /// The button that does what the page is for.
 fn primary(ui: &mut egui::Ui, icon: &str, text: &str, on: bool) -> bool {
-    theme::button(ui, icon, text, Look::Primary, on)
+    kit::button(ui, icon, text, Look::Primary, on)
 }
 
 impl App {

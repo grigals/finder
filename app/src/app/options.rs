@@ -2,151 +2,78 @@
 use super::{App, Dialog, Tab, pages};
 use crate::engine::Msg;
 use crate::keys::{self, Hotkey, OFF, SUGGESTED};
-use crate::settings::{self, Glass, Settings, Theme};
-use crate::theme::{self, body, bold, pal};
-use crate::ui::{accent, symbol};
+use crate::kit::{self, Look};
+use crate::settings::{self, Glass, Settings, TEXT_SIZE, TEXT_SIZES, Theme};
+use crate::theme;
+use crate::ui::symbol;
 use crate::{popup, shell, tray};
-use eframe::egui::{self, Align, Key, Layout, Sense, vec2};
+use eframe::egui::{self, Key};
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
-/// The pages: name, symbol, what it is about, and what can be found on it.
-const TABS: [(Tab, &str, &str, &str, &[&str]); 10] = [
+/// The pages: the page, its name, its symbol and what it is about. What can be found on them is read from their rows.
+/// The order is the one every grigals app uses: General, Appearance, the app's own pages, Shortcuts, Backup and files,
+/// Updates, About.
+const TABS: [(Tab, &str, &str, &str); 10] = [
     (
         Tab::General,
         "General",
         symbol::SETTINGS,
         "How Finder starts and behaves",
-        &[
-            "Start with Windows",
-            "Keep running when the window is closed",
-            "Open with Win+Alt+Space",
-        ],
     ),
     (
         Tab::Appearance,
         "Appearance",
         symbol::COLOR,
         "Colours, glass and size",
-        &[
-            "Theme",
-            "Colour",
-            "Size",
-            "Glass",
-            "See-through",
-            "Text size",
-            "Compact rows",
-            "Striped rows",
-            "Preview pane",
-            "List at the side",
-            "Filters below the search box",
-            "Status bar",
-            "Columns",
-        ],
     ),
     (
         Tab::Search,
         "Search",
         symbol::FILTER,
         "What matches, and how it is listed",
-        &[
-            "Match case",
-            "Match whole words",
-            "Match the whole path",
-            "Tell é from e",
-            "Regular expressions",
-            "Kind of files",
-            "Sort by",
-            "Folders first",
-            "Open with a single click",
-            "Remember searches",
-        ],
     ),
     (
         Tab::Glance,
         "Glance",
         symbol::SEARCH,
         "The quick search that opens over any program",
-        &[
-            "Keys",
-            "How many to list",
-            "Rows on show",
-            "Installed apps",
-            "See-through glass",
-        ],
     ),
     (
         Tab::Index,
         "Index",
         symbol::DRIVE,
         "Where Finder looks, and what it leaves out",
-        &[
-            "All drives in this PC",
-            "USB drives",
-            "Other folders and network places",
-            "Hidden files and folders",
-            "System files and folders",
-            "Leave out",
-            "Rebuild the index",
-            "Administrator",
-            "Always start as administrator",
-        ],
     ),
     (
         Tab::Ai,
         "AI tools",
         symbol::LINK,
         "Let an AI program find files for you",
-        &["Most AI programs", "Claude Code"],
     ),
     (
         Tab::Help,
         "Shortcuts",
         symbol::HELP,
         "Keyboard shortcuts and search syntax",
-        &["Keyboard shortcuts", "Search syntax"],
     ),
     (
         Tab::Files,
         "Backup and files",
         symbol::FOLDER,
         "Where settings and the index are kept, and starting over",
-        &["Settings file", "Index file", "Reset all settings"],
     ),
     (
         Tab::Updates,
         "Updates",
         symbol::SYNC,
         "New versions from GitHub",
-        &[
-            "Check automatically",
-            "Include test versions",
-            "GitHub address",
-        ],
     ),
-    (
-        Tab::About,
-        "About",
-        symbol::INFO,
-        "",
-        &[
-            "Source and releases",
-            "Index",
-            "Details for a report",
-            "Crash reports",
-            "Licence",
-        ],
-    ),
+    (Tab::About, "About", symbol::INFO, ""),
 ];
 
-/// The settings whose names contain the text, with their pages.
-fn look(text: &str) -> Vec<(Tab, &'static str, &'static str)> {
-    let t = text.trim().to_lowercase();
-    TABS.iter()
-        .flat_map(|p| p.4.iter().map(|n| (p.0, p.1, *n)))
-        .filter(|f| f.1.to_lowercase().contains(&t) || f.2.to_lowercase().contains(&t))
-        .collect()
-}
+/// The parts of the Shortcuts page, which are tables and not rows, so that they can be found too.
+const HELP_PARTS: [&str; 2] = ["Keyboard shortcuts", "Search syntax"];
 
 /// What the page itself remembers while it is open.
 pub(super) struct Page {
@@ -198,129 +125,47 @@ impl Page {
     }
 }
 
-/// A group of rows on a surface of its own.
-pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let p = pal();
-    egui::Frame::new()
-        .fill(p.card)
-        .stroke((1.0, p.line))
-        .corner_radius(12.0)
-        .inner_margin(egui::Margin::symmetric(16, 4))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
-    ui.add_space(8.0);
-}
-
-pub(super) fn line(ui: &mut egui::Ui) {
-    let c = pal().line;
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(r.x_range(), r.center().y, (1.0, c));
-}
-
-/// The setting that was just found, for a moment.
-fn mark_id() -> egui::Id {
-    egui::Id::unique("found setting")
-}
-
-/// Brings a setting into view when it is the one that was found.
-fn found(ui: &egui::Ui, name: &str, r: egui::Rect) {
-    let Some((n, at)) = ui.data(|d| d.get_temp::<(&'static str, Instant)>(mark_id())) else {
-        return;
-    };
-    let age = at.elapsed().as_secs_f32();
-    if n != name || age > 2.0 {
-        return;
-    }
-    if age < 0.3 {
-        ui.scroll_to_rect(r, Some(Align::Center));
-    }
-    let c = accent().gamma_multiply(0.25 * (1.0 - age / 2.0));
-    ui.painter().rect_filled(r.expand2(vec2(8.0, 0.0)), 5.0, c);
-    ui.ctx().request_repaint();
-}
-
-/// One thing to choose: what it is on the left, the choice on the right.
-pub(super) fn row(ui: &mut egui::Ui, title: &str, more: &str, right: impl FnOnce(&mut egui::Ui)) {
-    let all = ui.horizontal(|ui| {
-        ui.set_min_height(if more.is_empty() { 42.0 } else { 56.0 });
-        let width = (ui.available_width() - 300.0).max(ui.available_width() * 0.45);
-        ui.allocate_ui_with_layout(
-            vec2(width, ui.available_height()),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.add_space(if more.is_empty() { 11.0 } else { 9.0 });
-                ui.label(egui::RichText::new(title).font(body(&pal(), 0.0)));
-                if !more.is_empty() {
-                    ui.label(egui::RichText::new(more).font(body(&pal(), -2.0)).weak());
-                }
-            },
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), right);
-    });
-    found(ui, title, all.response.rect);
-}
-
-pub(super) fn toggle(ui: &mut egui::Ui, on: &mut bool, title: &str, more: &str) -> bool {
-    let mut changed = false;
-    row(ui, title, more, |ui| {
-        changed = theme::toggle(ui, on, title).changed();
-    });
-    changed
-}
-
+/// A row with a slider from 0 to 100 percent.
 fn percent(ui: &mut egui::Ui, v: &mut u8, title: &str, more: &str) {
-    row(ui, title, more, |ui| {
-        ui.spacing_mut().slider_width = 130.0;
-        theme::slider(ui);
-        ui.add(egui::Slider::new(v, 0..=100).suffix("%"));
+    kit::row(ui, title, more, |ui| {
+        kit::slider(ui, v, 0..=100, "%");
     });
-}
-
-pub(super) fn heading(ui: &mut egui::Ui, t: &str) {
-    ui.add_space(6.0);
-    let p = pal();
-    let r = ui
-        .label(egui::RichText::new(t).font(bold(&pal(), -1.0)).color(p.dim))
-        .rect;
-    found(ui, t, r);
-    ui.add_space(2.0);
 }
 
 pub(super) fn places(ui: &mut egui::Ui, v: &mut Vec<String>, add: &mut String, none: &str) {
-    card(ui, |ui| {
+    kit::group(ui, "", |ui| {
         if v.is_empty() {
-            row(ui, none, "", |_| {});
+            kit::row(ui, none, "", |_| {});
         }
         let mut gone = None;
         for (k, p) in v.iter().enumerate() {
-            row(ui, p, "", |ui| {
-                if ui.button("Remove").clicked() {
+            kit::row(ui, p, "", |ui| {
+                if kit::button(ui, "", "Remove", Look::Secondary, true) {
                     gone = Some(k);
                 }
             });
-            line(ui);
         }
         if let Some(k) = gone {
             v.remove(k);
         }
+        if kit::collecting(ui) {
+            return;
+        }
+        if !v.is_empty() {
+            kit::line(ui);
+        }
         ui.horizontal(|ui| {
             ui.set_min_height(44.0);
-            let room = (ui.available_width() - 150.0).max(80.0);
-            let r = ui.add(
-                egui::TextEdit::singleline(add)
-                    .hint_text("C:\\Folder")
-                    .desired_width(room),
-            );
+            let room = (ui.available_width() - 190.0).max(80.0);
+            let r = kit::field(ui, add, symbol::FOLDER, "C:\\Folder", room);
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if (ui.button("Add").clicked() || enter) && !add.trim().is_empty() {
+            if (kit::button(ui, "", "Add", Look::Secondary, true) || enter)
+                && !add.trim().is_empty()
+            {
                 v.push(add.trim().to_string());
                 add.clear();
             }
-            if ui.button("Browse...").clicked()
+            if kit::button(ui, "", "Browse...", Look::Secondary, true)
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
             {
                 v.push(p.to_string_lossy().into_owned());
@@ -377,7 +222,7 @@ impl App {
                     page.finder(ui);
                     ui.add_space(8.0);
                 }
-                for (t, name, icon, _, _) in TABS {
+                for (t, name, icon, _) in TABS {
                     let on = page.tab == t && page.find.is_empty();
                     if theme::nav(ui, icon, name, None, on).clicked() {
                         page.go(t);
@@ -391,8 +236,8 @@ impl App {
                 if !wide {
                     ui.horizontal_wrapped(|ui| {
                         leave |= back(ui);
-                        for (t, name, _, _, _) in TABS {
-                            if ui.selectable_label(page.tab == t, name).clicked() {
+                        for (t, name, _, _) in TABS {
+                            if theme::chip(ui, name, page.tab == t) {
                                 page.go(t);
                             }
                         }
@@ -401,16 +246,15 @@ impl App {
                     ui.add_space(8.0);
                 }
                 if !page.find.trim().is_empty() {
-                    page.findings(ui);
+                    self.findings(ui, &mut s, &mut page);
                     return;
                 }
-                let Some((_, name, _, about, _)) = TABS.into_iter().find(|t| t.0 == page.tab)
-                else {
+                let Some((_, name, _, about)) = TABS.into_iter().find(|t| t.0 == page.tab) else {
                     return;
                 };
                 ui.label(egui::RichText::new(name).heading());
                 if !about.is_empty() {
-                    ui.label(egui::RichText::new(about).weak());
+                    kit::dim(ui, about);
                 }
                 self.notice_line(ui);
                 ui.add_space(10.0);
@@ -419,18 +263,7 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_max_width(ui.available_width().min(760.0));
-                        match page.tab {
-                            Tab::General => self.general(ui, &mut s, &mut page),
-                            Tab::Appearance => appearance(ui, &mut s),
-                            Tab::Glance => self.glance(ui, &mut s, &mut page),
-                            Tab::Search => pages::searching(ui, &mut s),
-                            Tab::Index => self.indexed(ui, &mut s, &mut page),
-                            Tab::Ai => pages::ai(ui, &mut page),
-                            Tab::Help => pages::help(ui, &mut page),
-                            Tab::Files => self.files(ui, &mut s, &mut page),
-                            Tab::Updates => self.updates(ui, &mut s, &mut page),
-                            Tab::About => self.about(ui, &mut page),
-                        }
+                        self.show_page(ui, page.tab, &mut s, &mut page);
                     });
             });
         if let Some(t) = page.next.take() {
@@ -497,11 +330,26 @@ impl App {
         }
     }
 
+    /// The rows of one page.
+    fn show_page(&mut self, ui: &mut egui::Ui, tab: Tab, s: &mut Settings, page: &mut Page) {
+        match tab {
+            Tab::General => self.general(ui, s, page),
+            Tab::Appearance => appearance(ui, s),
+            Tab::Glance => self.glance(ui, s, page),
+            Tab::Search => pages::searching(ui, s),
+            Tab::Index => self.indexed(ui, s, page),
+            Tab::Ai => pages::ai(ui, page),
+            Tab::Help => pages::help(ui, page),
+            Tab::Files => self.files(ui, s, page),
+            Tab::Updates => self.updates(ui, s, page),
+            Tab::About => self.about(ui, page),
+        }
+    }
+
     fn general(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-        heading(ui, "Startup");
-        card(ui, |ui| {
+        kit::group(ui, "Startup", |ui| {
             let on = page.auto;
-            if toggle(
+            if kit::switch(
                 ui,
                 &mut page.auto,
                 "Start with Windows",
@@ -517,17 +365,15 @@ impl App {
                     s.tray = true;
                 }
             }
-            line(ui);
-            toggle(
+            kit::switch(
                 ui,
                 &mut s.tray,
                 "Keep running when the window is closed",
                 "Stays in the notification area, so Glance is always there",
             );
         });
-        heading(ui, "Shortcut");
-        card(ui, |ui| {
-            toggle(
+        kit::group(ui, "Shortcut", |ui| {
+            kit::switch(
                 ui,
                 &mut s.hotkey,
                 "Open with Win+Alt+Space",
@@ -537,8 +383,7 @@ impl App {
     }
 
     fn glance(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-        heading(ui, "Shortcut");
-        card(ui, |ui| {
+        kit::group(ui, "Shortcut", |ui| {
             let state = if page.choosing {
                 "Press the keys together. Esc cancels.".to_string()
             } else if let Some(w) = &page.wrong {
@@ -550,24 +395,17 @@ impl App {
             } else {
                 "Opens Glance from any program".into()
             };
-            row(ui, "Keys", &state, |ui| {
-                let text = if page.choosing {
-                    "Press keys...".to_string()
+            kit::row(ui, "Keys", &state, |ui| {
+                let (text, look) = if page.choosing {
+                    ("Press keys...".to_string(), Look::Primary)
                 } else {
-                    s.quick.to_string()
+                    (s.quick.to_string(), Look::Secondary)
                 };
-                let b = egui::Button::new(egui::RichText::new(text).font(body(&pal(), 0.0)))
-                    .min_size(vec2(150.0, 30.0))
-                    .selected(page.choosing);
-                if ui
-                    .add(b)
-                    .on_hover_text("Click, then press the keys you want")
-                    .clicked()
-                {
+                if kit::button(ui, symbol::SETTINGS, &text, look, true) {
                     page.choose(!page.choosing);
                 }
             });
-            if page.choosing {
+            if page.choosing && !kit::collecting(ui) {
                 if let Some(k) = keys::caught() {
                     page.choose(false);
                     if k.vk == ESC && k.mods == 0 {
@@ -581,25 +419,23 @@ impl App {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(50));
             }
-            line(ui);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_min_height(44.0);
-                ui.weak("Suggested");
-                for k in SUGGESTED.into_iter().chain([OFF]) {
-                    let set: Hotkey = k;
-                    if ui
-                        .selectable_label(s.quick == set, set.to_string())
-                        .clicked()
-                    {
-                        page.choose(false);
-                        s.quick = set;
+            if !kit::collecting(ui) {
+                kit::line(ui);
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_min_height(44.0);
+                    kit::dim(ui, "Suggested");
+                    for k in SUGGESTED.into_iter().chain([OFF]) {
+                        let set: Hotkey = k;
+                        if theme::chip(ui, &set.to_string(), s.quick == set) {
+                            page.choose(false);
+                            s.quick = set;
+                        }
                     }
-                }
-            });
+                });
+            }
         });
-        heading(ui, "Results");
-        card(ui, |ui| {
-            row(
+        kit::group(ui, "Results", |ui| {
+            kit::row(
                 ui,
                 "How many to list",
                 "Scroll or use the arrow keys for the ones below",
@@ -611,34 +447,26 @@ impl App {
                     );
                 },
             );
-            line(ui);
-            row(
+            kit::row(
                 ui,
                 "Rows on show",
                 "Fewer where the screen has no room",
                 |ui| {
-                    ui.spacing_mut().slider_width = 130.0;
-                    theme::slider(ui);
-                    ui.add(egui::Slider::new(&mut s.glance_rows, 3..=30));
+                    kit::slider(ui, &mut s.glance_rows, 3..=30, "");
                 },
             );
-            line(ui);
-            toggle(
+            kit::switch(
                 ui,
                 &mut s.glance_apps,
                 "Installed apps",
                 "List matching apps before files",
             );
         });
-        heading(ui, "Look");
-        card(ui, |ui| {
+        kit::group(ui, "Look", |ui| {
             percent(ui, &mut s.glance_clear, "See-through glass", "0% is solid");
-            line(ui);
-            row(ui, "Try it", "", |ui| {
-                if ui
-                    .add_enabled(self.popup.is_some(), egui::Button::new("Open Glance"))
-                    .clicked()
-                {
+            kit::row(ui, "Try it", "", |ui| {
+                let on = self.popup.is_some();
+                if kit::button(ui, symbol::SEARCH, "Open Glance", Look::Secondary, on) {
                     tray::ask_quick();
                 }
             });
@@ -652,33 +480,35 @@ impl App {
         let index = settings::db_file()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        heading(ui, "Files");
-        card(ui, |ui| {
+        kit::group(ui, "Files", |ui| {
             // Not the full path: it holds the person's name, also in pictures of the page.
-            row(
+            kit::row(
                 ui,
                 "Settings file",
                 "settings.json in %APPDATA%\\Finder",
                 |ui| {
-                    if ui.button("Edit").clicked() && !self.transient {
+                    if kit::button(ui, symbol::FOLDER, "Show in folder", Look::Secondary, true)
+                        && !self.transient
+                    {
+                        self.save();
+                        shell::open_in_folder(&path);
+                    }
+                    if kit::button(ui, symbol::OPEN_FILE, "Edit", Look::Secondary, true)
+                        && !self.transient
+                    {
                         self.save();
                         if let Some(p) = shell::system_program("notepad.exe") {
                             let _ = std::process::Command::new(p).arg(&path).spawn();
                         }
                     }
-                    if ui.button("Show in folder").clicked() && !self.transient {
-                        self.save();
-                        shell::open_in_folder(&path);
-                    }
                 },
             );
-            line(ui);
-            row(
+            kit::row(
                 ui,
                 "Index file",
                 "index.db in %LOCALAPPDATA%\\Finder; made again when it is missing",
                 |ui| {
-                    if ui.button("Show in folder").clicked()
+                    if kit::button(ui, symbol::FOLDER, "Show in folder", Look::Secondary, true)
                         && !self.transient
                         && std::path::Path::new(&index).exists()
                     {
@@ -687,28 +517,86 @@ impl App {
                 },
             );
         });
-        ui.label(egui::RichText::new("Changes you save in the settings file count at once, while Finder runs, so a copy of it is a backup. A value it can't use is replaced by the usual one. If the file can't be read at all, it is kept as settings.bad.json.").weak());
-        heading(ui, "Start over");
-        card(ui, |ui| {
-            row(
+        kit::dim(
+            ui,
+            "Changes you save in the settings file count at once, while Finder runs, so a copy of it is a backup. A value it can't use is replaced by the usual one. If the file can't be read at all, it is kept as settings.bad.json.",
+        );
+        kit::group(ui, "Start over", |ui| {
+            kit::row(
                 ui,
                 "Reset all settings",
                 "Where Finder looks, bookmarks and recent searches stay",
                 |ui| {
                     if !page.resetting {
-                        page.resetting = ui.button("Reset...").clicked();
+                        page.resetting = kit::button(ui, "", "Reset...", Look::Secondary, true);
                         return;
                     }
-                    if ui.button("Reset now").clicked() {
+                    if kit::button(ui, "", "Reset now", Look::Primary, true) {
                         *s = reset(s);
                         page.resetting = false;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if kit::button(ui, "", "Cancel", Look::Secondary, true) {
                         page.resetting = false;
                     }
                 },
             );
         });
+    }
+
+    /// The settings that were found, by looking through the rows of every page.
+    fn findings(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
+        ui.label(egui::RichText::new("Settings").heading());
+        ui.add_space(10.0);
+        let query = page.find.clone();
+        let mut hits: Vec<(Tab, &str, kit::Found)> = vec![];
+        for (t, name, _, _) in TABS {
+            let mut rows = kit::rows_of(ui, |ui| self.show_page(ui, t, s, page));
+            if t == Tab::Help {
+                rows.extend(HELP_PARTS.map(|title| kit::Found {
+                    title: title.into(),
+                    ..Default::default()
+                }));
+            }
+            for f in rows {
+                if kit::matches(&query, &[&f.title, &f.about, &f.group, name]) {
+                    hits.push((t, name, f));
+                }
+            }
+        }
+        if hits.is_empty() {
+            kit::dim(ui, "Nothing found");
+            return;
+        }
+        let mut go = None;
+        egui::ScrollArea::vertical()
+            .id_salt("findings")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(760.0));
+                kit::group(ui, "", |ui| {
+                    for (t, name, f) in &hits {
+                        let place = if f.group.is_empty() {
+                            (*name).to_string()
+                        } else {
+                            format!("{name}  ·  {}", f.group)
+                        };
+                        kit::row(ui, &f.title, &place, |ui| {
+                            if kit::button(ui, "", "Show", Look::Secondary, true) {
+                                go = Some((*t, f.title.clone()));
+                            }
+                        });
+                    }
+                });
+            });
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        if let Some((t, title)) = go.or(hits
+            .first()
+            .filter(|_| enter)
+            .map(|h| (h.0, h.2.title.clone())))
+        {
+            page.go(t);
+            kit::seek(ui.ctx(), Some(&title));
+        }
     }
 }
 
@@ -733,42 +621,7 @@ impl Page {
     /// The box that looks for a setting.
     fn finder(&mut self, ui: &mut egui::Ui) {
         let width = ui.available_width();
-        theme::field(ui, &mut self.find, symbol::SEARCH, "Find a setting", width);
-    }
-
-    /// The settings that were found.
-    fn findings(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("Settings").heading());
-        ui.add_space(10.0);
-        let v = look(&self.find);
-        if v.is_empty() {
-            ui.weak("Nothing found");
-            return;
-        }
-        let mut go = None;
-        egui::ScrollArea::vertical()
-            .id_salt("findings")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(760.0));
-                card(ui, |ui| {
-                    for (k, &(t, name, what)) in v.iter().enumerate() {
-                        if k > 0 {
-                            line(ui);
-                        }
-                        row(ui, what, name, |ui| {
-                            if ui.button("Show").clicked() {
-                                go = Some((t, what));
-                            }
-                        });
-                    }
-                });
-            });
-        let enter = ui.input(|i| i.key_pressed(Key::Enter));
-        if let Some((t, what)) = go.or(v.first().filter(|_| enter).map(|f| (f.0, f.2))) {
-            self.go(t);
-            ui.data_mut(|d| d.insert_temp(mark_id(), (what, Instant::now())));
-        }
+        kit::field(ui, &mut self.find, symbol::SEARCH, "Find a setting", width);
     }
 }
 
@@ -776,18 +629,18 @@ pub(super) fn back(ui: &mut egui::Ui) -> bool {
     crate::ui::icon_button(ui, symbol::BACK, "Back (Esc)", false).clicked()
 }
 
+/// Theme, colour, glass and the size of text, and nothing else.
 fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
-    card(ui, |ui| {
-        row(ui, "Theme", "", |ui| {
+    kit::group(ui, "", |ui| {
+        kit::row(ui, "Theme", "", |ui| {
             let all = [
                 (Theme::System, "Same as Windows"),
                 (Theme::Light, "Light"),
                 (Theme::Dark, "Dark"),
             ];
-            theme::segmented(ui, &mut s.theme, &all);
+            kit::segmented(ui, &mut s.theme, &all);
         });
-        line(ui);
-        row(ui, "Colour", "Of what is chosen", |ui| {
+        kit::row(ui, "Colour", "Of what is chosen", |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (c, name) in theme::ACCENTS.into_iter().rev() {
                 if theme::swatch(ui, c, name, s.accent.eq_ignore_ascii_case(c)) {
@@ -795,25 +648,14 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
                 }
             }
         });
-        line(ui);
-        row(ui, "Size", "Everything in the window", |ui| {
-            let mut p = (s.zoom * 100.0).round() as u32;
-            if ui
-                .add(egui::DragValue::new(&mut p).range(50..=300).suffix("%"))
-                .changed()
-            {
-                s.zoom = p as f32 / 100.0;
-            }
-        });
     });
-    heading(ui, "Glass");
-    card(ui, |ui| {
-        row(
+    kit::group(ui, "Glass", |ui| {
+        kit::row(
             ui,
             "Glass",
             "Needs Windows 11; solid while another window is in use",
             |ui| {
-                theme::segmented(
+                kit::segmented(
                     ui,
                     &mut s.glass,
                     &[
@@ -825,7 +667,6 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
                 );
             },
         );
-        line(ui);
         ui.add_enabled_ui(s.glass != Glass::Off, |ui| {
             percent(
                 ui,
@@ -835,40 +676,16 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings) {
             );
         });
     });
-    heading(ui, "List");
-    card(ui, |ui| {
-        row(
+    kit::group(ui, "Text", |ui| {
+        kit::row(
             ui,
             "Text size",
             "Of everything, from the search box to the results",
             |ui| {
-                super::list::text_size(ui, &mut s.text_size);
+                kit::stepper(ui, &mut s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
             },
         );
-        line(ui);
-        toggle(ui, &mut s.compact, "Compact rows", "More of them at once");
-        line(ui);
-        toggle(ui, &mut s.stripes, "Striped rows", "");
-        line(ui);
-        toggle(ui, &mut s.preview, "Preview pane", "");
-        line(ui);
-        toggle(
-            ui,
-            &mut s.side_list,
-            "List at the side",
-            "Kinds of files and bookmarks",
-        );
-        line(ui);
-        toggle(
-            ui,
-            &mut s.filter_bar,
-            "Filters below the search box",
-            "While there is no list at the side",
-        );
-        line(ui);
-        toggle(ui, &mut s.status_bar, "Status bar", "");
     });
-    pages::columns(ui, s);
 }
 
 /// What the popup needs to know, every frame.
@@ -902,24 +719,56 @@ mod tests {
     use super::*;
     use crate::settings::Settings;
 
+    /// Every page has something to find, and none is there twice.
     #[test]
-    fn finds_settings() {
-        assert_eq!(look("compact")[0].2, "Compact rows");
-        assert!(look(" GLANCE ").iter().all(|f| f.0 == Tab::Glance));
-        assert!(look("no such setting").is_empty());
+    fn pages_are_listed_once() {
         for (k, t) in TABS.iter().enumerate() {
-            assert!(!t.4.is_empty() && TABS[..k].iter().all(|o| o.0 != t.0));
+            assert!(TABS[..k].iter().all(|o| o.0 != t.0 && o.1 != t.1));
         }
     }
-    /// Every setting that can be found is on its page.
+
+    /// The rows of a page as the search sees them.
+    fn rows(add: impl FnOnce(&mut egui::Ui)) -> Vec<kit::Found> {
+        let ctx = egui::Context::default();
+        let mut found = vec![];
+        let mut add = Some(add);
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            if let Some(add) = add.take() {
+                found = kit::rows_of(ui, add);
+            }
+        });
+        found
+    }
+
+    /// Appearance holds the theme, the accent, the glass and the size of text, and nothing else.
     #[test]
-    fn every_setting_is_there() {
-        let source = concat!(include_str!("options.rs"), include_str!("pages.rs"));
-        for n in TABS.iter().flat_map(|t| t.4) {
-            let quoted = format!("\"{n}\"");
-            assert!(source.matches(&quoted).count() > 1, "{n}");
-        }
+    fn appearance_has_only_its_own_rows() {
+        let mut s = Settings::default();
+        let titles: Vec<_> = rows(|ui| appearance(ui, &mut s))
+            .into_iter()
+            .map(|f| f.title)
+            .collect();
+        assert_eq!(
+            titles,
+            ["Theme", "Colour", "Glass", "See-through", "Text size"]
+        );
     }
+
+    #[test]
+    fn rows_are_found_by_what_they_say() {
+        let mut s = Settings::default();
+        let found = rows(|ui| pages::searching(ui, &mut s));
+        assert!(found.iter().any(|f| f.title == "Match case"));
+        let hit = |q| {
+            found
+                .iter()
+                .filter(|f| kit::matches(q, &[&f.title, &f.about, &f.group]))
+                .count()
+        };
+        assert_eq!(hit("match case"), 1);
+        assert_eq!(hit("no such setting"), 0);
+    }
+
     /// The shared pages come in the order every grigals app uses (app-standards, look-and-feel.md).
     #[test]
     fn pages_come_in_the_shared_order() {
