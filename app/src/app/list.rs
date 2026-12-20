@@ -266,49 +266,46 @@ impl App {
 
     /// A new version, and how its update is going.
     fn update_hint(&mut self, ui: &mut egui::Ui) {
-        let Some(r) = self.news.clone() else { return };
-        let stage = crate::update::stage();
+        if self.news.is_none() {
+            return;
+        }
+        let state = self.update_state(self.s.update_checked, &self.s.update_from);
+        let (mut act, mut dismiss) = (None, false);
         egui::Frame::new()
             .fill(pal().soft())
             .corner_radius(12.0)
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
-                ui.horizontal(|ui| match &stage {
-                    crate::update::Stage::Getting(share) => {
-                        ui.label(format!("Downloading Finder {}", r.version));
-                        let bar = egui::ProgressBar::new(*share)
-                            .desired_width(120.0)
-                            .show_percentage();
-                        ui.add(bar);
-                    }
-                    crate::update::Stage::Installing => {
-                        ui.spinner();
-                        ui.label(format!(
-                            "Installing Finder {}. It opens again by itself.",
-                            r.version
-                        ));
-                    }
-                    _ => {
-                        if let crate::update::Stage::Failed(e) = &stage {
-                            ui.colored_label(pal().warn, e);
-                        } else {
-                            ui.label(format!("Finder {} is available.", r.version));
-                        }
-                        if r.installable(&self.s.update_from) {
-                            if ui.button("Update").clicked() {
-                                let ctx = ui.ctx().clone();
-                                crate::update::install(r.clone(), move || ctx.request_repaint());
-                            }
-                        } else if ui.button("Show").clicked() {
-                            crate::update::open_page(&self.s.update_from, &r.version);
-                            self.news = None;
-                        }
-                        if ui.button("Not now").clicked() {
-                            self.news = None;
-                        }
-                    }
+                ui.horizontal(|ui| {
+                    let room = (ui.available_width() - 44.0).max(160.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(room, 32.0),
+                        egui::Layout::top_down(Align::Min),
+                        |ui| {
+                            act = kit::update_card(
+                                ui,
+                                "Finder",
+                                env!("CARGO_PKG_VERSION"),
+                                &state,
+                                true,
+                            )
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        dismiss = icon_button(ui, symbol::CLOSE, "Not now", false).clicked();
+                    });
                 });
             });
+        if let Some(act) = act {
+            let (from, early) = (self.s.update_from.clone(), self.s.update_early);
+            self.update_act(&ui.ctx().clone(), act, &from, early);
+            if act == kit::UpdateAct::Open {
+                self.news = None;
+            }
+        }
+        if dismiss {
+            self.news = None;
+        }
     }
 
     pub(super) fn hint(&mut self, ui: &mut egui::Ui) {
