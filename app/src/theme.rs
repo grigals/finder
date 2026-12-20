@@ -16,7 +16,10 @@ pub const ACCENTS: [(&str, &str); 8] = [
     ("#E2C044", "Yellow"),
     ("#8A94A8", "Grey"),
 ];
-pub const TITLE: f32 = 44.0;
+/// The height of a title bar, and of its buttons.
+pub const TITLE: f32 = 40.0;
+/// The width of one of the buttons in a title bar.
+pub const CAPTION: f32 = 46.0;
 /// The corners of a window, as Windows 11 rounds them.
 pub const ROUND: u8 = 8;
 
@@ -136,7 +139,7 @@ impl Pal {
             solid: of(rgb(30, 33, 44), rgb(252, 253, 255)),
             text: of(rgb(240, 243, 250), rgb(24, 29, 42)),
             dim: of(rgb(176, 183, 200), rgb(82, 91, 112)),
-            faint: of(rgb(138, 146, 166), rgb(112, 121, 142)),
+            faint: of(rgb(138, 146, 166), rgb(100, 109, 130)),
             card: of(alpha(ink, 13), Color32::from_white_alpha(150)),
             card_hover: of(alpha(ink, 24), Color32::from_white_alpha(225)),
             line: alpha(ink, if dark { 20 } else { 24 }),
@@ -389,13 +392,23 @@ pub fn caption(ui: &mut Ui, r: Rect, icon: &str, name: &str, red: bool) -> bool 
         .on_hover_text(name);
     mark_button(&resp, name);
     let hot = resp.hovered();
+    let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
     if hot {
         let fill = if red {
             Color32::from_rgb(214, 50, 62)
         } else {
             p.card_hover
         };
-        ui.painter().rect_filled(r, 8.0, fill);
+        // The close button follows the round corner of the window.
+        let corner = if red && !maximized {
+            egui::CornerRadius {
+                ne: ROUND,
+                ..egui::CornerRadius::ZERO
+            }
+        } else {
+            egui::CornerRadius::ZERO
+        };
+        ui.painter().rect_filled(r, corner, fill);
     }
     let c = if red && hot { Color32::WHITE } else { p.dim };
     icon_at(ui, r.center(), icon, 10.0, c);
@@ -467,19 +480,19 @@ pub fn title_bar(ui: &mut Ui, bar: Rect) -> bool {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!large));
     }
     let y = bar.center().y;
-    let mark = Rect::from_center_size(pos2(bar.left() + 27.0, y), vec2(22.0, 22.0));
+    let mark = Rect::from_center_size(pos2(bar.left() + 22.0, y), vec2(20.0, 20.0));
     logo(ui, mark);
     ui.painter().text(
-        pos2(bar.left() + 47.0, y),
+        pos2(bar.left() + 44.0, y),
         Align2::LEFT_CENTER,
         "Finder",
-        bold(&pal(), 0.0),
+        bold(&pal(), -1.0),
         pal().text,
     );
-    let mut x = bar.right() - 4.0;
+    let mut x = bar.right();
     let mut button = |ui: &mut Ui, icon: &str, name: &str, red: bool| {
-        x -= 46.0;
-        let r = Rect::from_min_size(pos2(x, bar.top() + 4.0), vec2(46.0, 34.0)).shrink(2.0);
+        x -= CAPTION;
+        let r = Rect::from_min_size(pos2(x, bar.top()), vec2(CAPTION, TITLE));
         caption(ui, r, icon, name, red)
     };
     let close = button(ui, symbol::CLOSE, "Close", true);
@@ -719,8 +732,9 @@ pub fn side_panel(id: &'static str, narrow: bool) -> egui::Panel {
         .show_separator_line(false)
 }
 
-/// Makes the list at the side wide or narrow; not there when only one of them is possible.
-pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32) {
+/// Makes the list at the side wide or narrow; not there when only one of them is possible. With words, `title` stands
+/// next to it, as long as the list is wide.
+pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32, title: &str) {
     if room < SIDE_WORDS {
         return;
     }
@@ -729,18 +743,29 @@ pub fn side_button(ui: &mut Ui, narrow: &mut bool, room: f32) {
     } else {
         "Collapse to symbols"
     };
-    let (r, resp) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
-    mark_button(&resp, tip);
-    let p = pal();
-    let hot = resp.hovered() || resp.has_focus();
-    if hot {
-        ui.painter().rect_filled(r, 8.0, p.card_hover);
-    }
-    let c = if hot { p.text } else { p.dim };
-    icon_at(ui, r.center(), symbol::LIST, 15.0, c);
-    if resp.on_hover_text(tip).clicked() {
-        *narrow = !*narrow;
-    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (r, resp) = ui.allocate_exact_size(vec2(44.0, 36.0), Sense::click());
+        mark_button(&resp, tip);
+        let p = pal();
+        let hot = resp.hovered() || resp.has_focus();
+        if hot {
+            ui.painter().rect_filled(r, 8.0, p.card_hover);
+        }
+        let c = if hot { p.text } else { p.dim };
+        icon_at(ui, r.center(), symbol::LIST, 15.0, c);
+        if resp.on_hover_text(tip).clicked() {
+            *narrow = !*narrow;
+        }
+        if !title.is_empty() && !*narrow {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(title)
+                    .font(bold(&p, -1.0))
+                    .color(p.text),
+            );
+        }
+    });
 }
 
 /// Whether a list is too narrow for words.
@@ -833,6 +858,31 @@ mod tests {
         assert_eq!(solid(None), solid(Some(50)));
         assert!(solid(Some(100)) >= 250);
         set("#5B8CFF", None, 14);
+    }
+
+    /// Hints and small print can be read on a card: 4.5 to 1, light and dark.
+    #[test]
+    fn faint_text_is_readable() {
+        let light = |c: Color32| {
+            let f = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+        };
+        for dark in [false, true] {
+            let p = Pal::of(Look { dark, ..look() });
+            // The card lies over the window's colour.
+            let [r, g, b, a] = p.card.to_srgba_unmultiplied();
+            let on = mix(p.base, Color32::from_rgb(r, g, b), f32::from(a) / 255.0);
+            let (x, y) = (light(p.faint), light(on));
+            let ratio = (x.max(y) + 0.05) / (x.min(y) + 0.05);
+            assert!(ratio >= 4.5, "dark {dark}: {ratio}");
+        }
     }
 
     #[test]

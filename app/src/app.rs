@@ -914,7 +914,7 @@ impl App {
                 ui.disable();
             }
             ui.spacing_mut().item_spacing.y = 2.0;
-            theme::side_button(ui, &mut self.s.side_narrow, room);
+            theme::side_button(ui, &mut self.s.side_narrow, room, "");
             egui::Panel::bottom("other pages")
                 .frame(egui::Frame::NONE)
                 .show_separator_line(false)
