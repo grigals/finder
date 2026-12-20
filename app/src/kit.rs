@@ -408,6 +408,20 @@ fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
         let words = Layout::top_down(Align::Min).with_main_align(Align::Center);
         ui.allocate_ui_with_layout(vec2(wide(full), high), words, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
+            // The words as a block in the middle of the row, whatever the text size.
+            let line = |font: egui::FontId| {
+                ui.painter()
+                    .layout_no_wrap(String::new(), font, p.text)
+                    .size()
+                    .y
+            };
+            let block = line(body(&p, 0.0))
+                + if about.is_empty() {
+                    0.0
+                } else {
+                    2.0 + line(body(&p, -2.0))
+                };
+            ui.add_space(((high - block) / 2.0).max(0.0));
             ui.label(egui::RichText::new(title).font(body(&p, 0.0)).color(p.text));
             if !about.is_empty() {
                 ui.label(

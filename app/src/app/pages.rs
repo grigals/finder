@@ -416,7 +416,8 @@ impl App {
                 }
             });
         let before = (s.update_early, s.update_from.clone());
-        kit::group(ui, "", |ui| {
+        // One card for each, as in the other apps.
+        {
             kit::switch(
                 ui,
                 &mut s.updates,
@@ -458,7 +459,7 @@ impl App {
                     }
                 });
             }
-        });
+        }
         if before != (s.update_early, s.update_from.clone()) {
             self.news = None;
             self.looking = Looking::No;
