@@ -753,7 +753,14 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            ["Theme", "Colour", "Size", "Glass", "See-through", "Text size"]
+            [
+                "Theme",
+                "Colour",
+                "Size",
+                "Glass",
+                "See-through",
+                "Text size"
+            ]
         );
     }
 
