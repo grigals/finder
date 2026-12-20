@@ -23,6 +23,7 @@ pub mod symbol {
     pub const VIDEO: &str = "\u{e714}";
     pub const BOOKMARK: &str = "\u{e734}";
     pub const ADD: &str = "\u{e710}";
+    pub const REMOVE: &str = "\u{e738}";
     pub const COPIES: &str = "\u{e8c8}";
     pub const BIN: &str = "\u{e74d}";
     pub const SEARCH: &str = "\u{e721}";

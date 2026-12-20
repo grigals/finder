@@ -1,10 +1,11 @@
 //! The search box, result list and status bar.
 use super::{Act, App, FILTERS, Tab, title};
 use crate::index::{ATTR_HIDDEN, Index};
+use crate::kit;
 use crate::search::SortKey;
 use crate::settings::{Column, Settings, TEXT_SIZE, TEXT_SIZES};
 use crate::shell;
-use crate::theme::{self, alpha, bold, pal};
+use crate::theme::{self, alpha, body, bold, pal};
 use crate::ui::{
     bar, compact_menu, highlight, icon_button, icon_font, menu_item, menu_strip, paint_button,
     shade, symbol,
@@ -20,22 +21,6 @@ const HEAD: f32 = 34.0;
 const BAR: f32 = 14.0;
 /// Between a column's edge and what it shows.
 const PAD: f32 = 12.0;
-
-/// Smaller and larger, laid out from the right; the number puts the usual size back.
-pub(super) fn text_size(ui: &mut egui::Ui, n: &mut u8) {
-    ui.spacing_mut().item_spacing.x = 4.0;
-    let was = *n;
-    let mut step = |ui: &mut egui::Ui, t: &str, tip: &str, to: u8| {
-        let on = TEXT_SIZES.contains(&to);
-        let b = egui::Button::new(t).min_size(Vec2::splat(30.0));
-        if ui.add_enabled(on, b).on_hover_text(tip).clicked() {
-            *n = to;
-        }
-    };
-    step(ui, "+", "Larger text", was + 1);
-    step(ui, &was.to_string(), "Back to the usual size", TEXT_SIZE);
-    step(ui, "\u{2212}", "Smaller text", was - 1);
-}
 
 /// How wide to show each column: the paths, then the names, give way where not everything fits.
 fn widths(columns: &[Column], room: f32) -> Vec<f32> {
@@ -104,12 +89,14 @@ impl App {
             .show(|ui| {
                 ui.set_width(250.0);
                 row(ui, "Compact rows", |ui| {
-                    theme::toggle(ui, &mut self.s.compact, "Compact rows");
+                    kit::toggle(ui, &mut self.s.compact, "Compact rows");
                 });
                 row(ui, "Striped rows", |ui| {
-                    theme::toggle(ui, &mut self.s.stripes, "Striped rows");
+                    kit::toggle(ui, &mut self.s.stripes, "Striped rows");
                 });
-                row(ui, "Text size", |ui| text_size(ui, &mut self.s.text_size));
+                row(ui, "Text size", |ui| {
+                    kit::stepper(ui, &mut self.s.text_size, TEXT_SIZES, TEXT_SIZE, "text");
+                });
                 fn row(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
                     ui.horizontal(|ui| {
                         ui.set_min_height(38.0);
@@ -135,10 +122,10 @@ impl App {
         .filter(|(_, f)| f.0)
         .map(|(k, f)| (k, f.1, f.2))
         .collect();
-        let p = pal(ui);
+        let p = pal();
         let id = ui.scope_id().with("search box");
         let focused = ui.memory(|m| m.has_focus(id));
-        theme::well(ui, pill, focused);
+        kit::well(ui, pill, focused);
         let tint = if focused { p.accent } else { p.faint };
         let at = pos2(pill.left() + 20.0, pill.center().y);
         theme::icon_at(ui, at, symbol::SEARCH, 14.0, tint);
@@ -163,7 +150,7 @@ impl App {
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
             .margin(egui::Margin::symmetric(0, 4))
-            .font(FontId::proportional(15.0));
+            .font(body(&pal(), 2.0));
         let mut out = edit.show(ui_);
         if self.focus_search {
             self.focus_search = false;
@@ -231,7 +218,7 @@ impl App {
                 self.notice = None;
             }
             if let Some(err) = self.res.as_ref().and_then(|r| r.error.clone()) {
-                ui.colored_label(pal(ui).danger, err);
+                ui.colored_label(pal().danger, err);
                 return;
             }
             let found = shell::thousands(self.e.found.load(Relaxed) as u64);
@@ -242,8 +229,8 @@ impl App {
                 return;
             }
             let n = self.count();
-            ui.style_mut().override_font_id = Some(FontId::proportional(12.5));
-            ui.visuals_mut().override_text_color = Some(pal(ui).dim);
+            ui.style_mut().override_font_id = Some(body(&pal(), -2.0));
+            ui.visuals_mut().override_text_color = Some(pal().dim);
             ui.label(if n == 1 {
                 "1 object".to_string()
             } else {
@@ -279,49 +266,46 @@ impl App {
 
     /// A new version, and how its update is going.
     fn update_hint(&mut self, ui: &mut egui::Ui) {
-        let Some(r) = self.news.clone() else { return };
-        let stage = crate::update::stage();
+        if self.news.is_none() {
+            return;
+        }
+        let state = self.update_state(self.s.update_checked, &self.s.update_from);
+        let (mut act, mut dismiss) = (None, false);
         egui::Frame::new()
-            .fill(pal(ui).soft())
-            .corner_radius(10.0)
+            .fill(pal().soft())
+            .corner_radius(12.0)
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
-                ui.horizontal(|ui| match &stage {
-                    crate::update::Stage::Getting(share) => {
-                        ui.label(format!("Downloading Finder {}", r.version));
-                        let bar = egui::ProgressBar::new(*share)
-                            .desired_width(120.0)
-                            .show_percentage();
-                        ui.add(bar);
-                    }
-                    crate::update::Stage::Installing => {
-                        ui.spinner();
-                        ui.label(format!(
-                            "Installing Finder {}. It opens again by itself.",
-                            r.version
-                        ));
-                    }
-                    _ => {
-                        if let crate::update::Stage::Failed(e) = &stage {
-                            ui.colored_label(pal(ui).warn, e);
-                        } else {
-                            ui.label(format!("Finder {} is available.", r.version));
-                        }
-                        if r.installable(&self.s.update_from) {
-                            if ui.button("Update").clicked() {
-                                let ctx = ui.ctx().clone();
-                                crate::update::install(r.clone(), move || ctx.request_repaint());
-                            }
-                        } else if ui.button("Show").clicked() {
-                            crate::update::open_page(&self.s.update_from, &r.version);
-                            self.news = None;
-                        }
-                        if ui.button("Not now").clicked() {
-                            self.news = None;
-                        }
-                    }
+                ui.horizontal(|ui| {
+                    let room = (ui.available_width() - 44.0).max(160.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(room, 32.0),
+                        egui::Layout::top_down(Align::Min),
+                        |ui| {
+                            act = kit::update_card(
+                                ui,
+                                "Finder",
+                                env!("CARGO_PKG_VERSION"),
+                                &state,
+                                true,
+                            )
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        dismiss = icon_button(ui, symbol::CLOSE, "Not now", false).clicked();
+                    });
                 });
             });
+        if let Some(act) = act {
+            let (from, early) = (self.s.update_from.clone(), self.s.update_early);
+            self.update_act(&ui.ctx().clone(), act, &from, early);
+            if act == kit::UpdateAct::Open {
+                self.news = None;
+            }
+        }
+        if dismiss {
+            self.news = None;
+        }
     }
 
     pub(super) fn hint(&mut self, ui: &mut egui::Ui) {
@@ -332,7 +316,7 @@ impl App {
             return;
         }
         let ctx = ui.ctx().clone();
-        egui::Frame::new().fill(pal(ui).soft()).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
+        egui::Frame::new().fill(pal().soft()).corner_radius(12.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("Indexing took {} seconds. As administrator, NTFS drives are indexed much faster.", took.as_secs()));
                 if ui.button("Restart as administrator").clicked() {
@@ -351,11 +335,11 @@ impl App {
         let full = card.shrink(1.0);
         let size = self.s.text_size as f32;
         let row_h = size + if self.s.compact { 10.0 } else { 20.0 };
-        let p = pal(ui);
+        let p = pal();
         let line = p.line;
         let look = Look {
-            font: FontId::proportional(size),
-            bold: bold(size),
+            font: body(&pal(), 0.0),
+            bold: bold(&pal(), 0.0),
             text: p.text,
             soft: p.dim,
             weak: p.faint,
@@ -398,7 +382,7 @@ impl App {
                 Sense::click(),
             );
             if r.hovered() {
-                hp.rect_filled(cell.shrink2(vec2(3.0, 4.0)), 7.0, p.card_hover);
+                hp.rect_filled(cell.shrink2(vec2(3.0, 4.0)), 8.0, p.card_hover);
             }
             if r.clicked() {
                 self.sort_by(key);
@@ -427,7 +411,7 @@ impl App {
                 pos2(px, cell.center().y),
                 al,
                 title(key),
-                FontId::proportional(12.5),
+                theme::body(&pal(), -2.0),
                 if self.s.sort == key {
                     look.text
                 } else {
@@ -643,11 +627,11 @@ impl App {
                 let chosen = self.sel.contains(&id);
                 let inset = rr.shrink2(vec2(4.0, 1.0));
                 if chosen {
-                    bp.rect_filled(inset, 9.0, p.soft());
+                    bp.rect_filled(inset, 8.0, p.soft());
                 } else if hover == Some(row) {
-                    bp.rect_filled(inset, 9.0, p.card_hover);
+                    bp.rect_filled(inset, 8.0, p.card_hover);
                 } else if self.s.stripes && row % 2 == 1 {
-                    bp.rect_filled(inset, 9.0, shade(ui, 5));
+                    bp.rect_filled(inset, 8.0, shade(ui, 5));
                 }
                 if chosen && row == self.cursor && self.list_focus {
                     let edge = alpha(p.accent, 150);
@@ -677,7 +661,7 @@ impl App {
                 pos2(body.center().x, body.top() + 40.0),
                 Align2::CENTER_CENTER,
                 t,
-                FontId::proportional(14.0),
+                theme::body(&pal(), 0.0),
                 look.weak,
             );
         }

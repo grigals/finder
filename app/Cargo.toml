@@ -1,6 +1,6 @@
 [package]
 name = "finder"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast file and folder search for Windows"
@@ -25,7 +25,7 @@ expect_used = "warn"
 [dependencies]
 bytemuck = "1.25.2"
 chrono = "0.4.45"
-eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard"] }
 hashbrown = "0.17.2"
 memchr = "2.8.3"
 parking_lot = "0.13.0"

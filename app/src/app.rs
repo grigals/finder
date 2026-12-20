@@ -108,12 +108,6 @@ enum Act {
     Properties,
 }
 
-/// How much of the window's own colour is left on glass. Dark needs more, or bright things behind it turn it a muddy
-/// grey.
-fn tint(dark: bool) -> f32 {
-    if dark { 0.74 } else { 0.62 }
-}
-
 /// The settings file was changed by someone else.
 static EDITED: AtomicBool = AtomicBool::new(false);
 
@@ -185,7 +179,7 @@ impl App {
     ) -> App {
         let ctx = cc.egui_ctx.clone();
         ui::fonts(&ctx, false);
-        theme::choose(&settings.accent);
+        theme::set(&settings.accent, None, settings.text_size);
         theme::styles(&ctx);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let c = ctx.clone();
@@ -846,7 +840,7 @@ impl App {
                 })
                 .response
                 .rect;
-            let line = theme::pal(ui).line;
+            let line = theme::pal().line;
             ui.painter().vline(r.left(), r.y_range(), (1.0, line));
             self.preview = Some(p);
         }
@@ -859,27 +853,23 @@ impl App {
             });
     }
 
+    /// Whether Windows lets the desktop shine through. A picture has no desktop behind it, so it gets no glass.
     fn is_glass(&self) -> bool {
-        self.glass.is_some_and(|g| g.1) || self.shot.is_some()
+        self.glass.is_some_and(|g| g.1) && self.shot.is_none()
     }
 
     /// The window's own colour, its edge and its title bar.
     fn window(&mut self, ui: &mut egui::Ui) {
-        let p = theme::pal(ui);
         let all = ui.ctx().content_rect();
-        let base = if self.is_glass() {
-            let a = ui::opacity(tint(p.dark), self.s.clear);
-            theme::alpha(p.base, (a * 255.0) as u8)
-        } else {
-            p.base
-        };
-        if self.shot.is_some() {
-            theme::wallpaper(ui, all);
-        }
-        ui.painter().rect_filled(all, 0.0, base);
         let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
         let round = titlebar::round() && !maximized && !self.full_screen && self.shot.is_none();
-        theme::glow(ui, all, if round { theme::ROUND } else { 0 });
+        let corner = if round { theme::ROUND } else { 0 };
+        // Without glass the colours of a wallpaper stand behind the tint, in the manner of NetScan.
+        if theme::look().tint.is_none() {
+            theme::wallpaper(ui, all);
+        }
+        ui.painter().rect_filled(all, corner, theme::tint());
+        theme::glow(ui, all, corner);
         if self.full_screen {
             return;
         }
@@ -898,8 +888,8 @@ impl App {
     }
 
     /// The panel a page is on, beside a list or alone.
-    fn paper(&self, ui: &egui::Ui, beside: bool) -> egui::Frame {
-        theme::panel(ui).outer_margin(egui::Margin {
+    fn paper(&self, beside: bool) -> egui::Frame {
+        theme::panel().outer_margin(egui::Margin {
             left: if beside { 4 } else { 12 },
             right: 12,
             top: if self.full_screen { 12 } else { 0 },
@@ -1186,7 +1176,12 @@ impl eframe::App for App {
             self.glass = Some((want_glass, titlebar::glass(want_glass.backdrop())));
         }
         titlebar::tidy();
-        if theme::choose(&self.s.accent) {
+        theme::sync(ui);
+        if theme::set(
+            &self.s.accent,
+            self.is_glass().then_some(100 - self.s.clear.min(100)),
+            self.s.text_size,
+        ) {
             theme::styles(&ctx);
         }
         self.window(ui);
@@ -1272,7 +1267,7 @@ impl eframe::App for App {
         }
         let beside = self.side(ui);
         egui::CentralPanel::default()
-            .frame(self.paper(ui, beside))
+            .frame(self.paper(beside))
             .show(ui, |ui| self.search_page(ui, beside));
         self.dialogs(&ctx);
         self.ask();
@@ -1287,6 +1282,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save();
+        update::install_on_close();
         tray::stop();
         self.e.quit();
     }

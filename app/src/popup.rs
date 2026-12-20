@@ -5,6 +5,7 @@ use crate::icons::Icons;
 use crate::index::{Index, fold};
 use crate::query::{Opts, parse, same_contents};
 use crate::search::{Cache, Order, SortKey, run};
+use crate::theme::{body, pal};
 use crate::titlebar::{CompositionData, SetWindowCompositionAttribute};
 use crate::{shell, tray, ui as look};
 use eframe::egui::{
@@ -353,7 +354,7 @@ impl Popup {
             (2.5, soft),
         );
         let field = Rect::from_min_max(head.min + vec2(52.0, 14.0), head.max - vec2(16.0, 14.0));
-        let font = FontId::proportional(21.0);
+        let font = body(&pal(), 8.0);
         let hint = egui::RichText::new("Search files and folders")
             .font(font.clone())
             .color(soft);
@@ -478,7 +479,7 @@ impl Popup {
             if locate {
                 end = place.left() - 8.0;
                 if lit {
-                    p.rect_filled(place, 6.0, edge);
+                    p.rect_filled(place, 8.0, edge);
                 }
                 let line = egui::Stroke::new(1.5, if lit { strong } else { soft });
                 let c = place.center();
@@ -498,9 +499,9 @@ impl Popup {
             let mut at = 0;
             let mut add = |t: &str, bold: bool| {
                 let f = if bold {
-                    FontId::new(14.5, FontFamily::Name("heavy".into()))
+                    FontId::new(pal().size, FontFamily::Name("heavy".into()))
                 } else {
-                    FontId::proportional(14.5)
+                    body(&pal(), 0.0)
                 };
                 job.append(t, 0.0, egui::TextFormat::simple(f, strong));
             };
@@ -515,7 +516,7 @@ impl Popup {
             p.galley(pos2(x, rr.top() + 4.0), g, strong);
             let mut job = egui::text::LayoutJob::single_section(
                 h.folder.clone(),
-                egui::TextFormat::simple(FontId::proportional(11.5), soft),
+                egui::TextFormat::simple(body(&pal(), -2.0), soft),
             );
             job.wrap = egui::text::TextWrapping::truncate_at_width(end - x);
             let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
@@ -528,7 +529,7 @@ impl Popup {
                 0 => "Nothing found".to_string(),
                 t => format!("{} found", shell::thousands(t as u64)),
             };
-            let f = FontId::proportional(11.5);
+            let f = body(&pal(), -2.0);
             ui.painter().text(
                 pos2(full.left() + 20.0, y),
                 Align2::LEFT_CENTER,

@@ -1,10 +1,11 @@
 //! The settings pages that are more than a few switches: searching, the index, AI tools, shortcuts and about.
-use super::options::{Page, card, heading, line, places, row, toggle};
+use super::options::{Page, places};
 use super::{App, FILTERS, Looking, Tab, title};
 use crate::engine::Msg;
+use crate::kit::{self, Look};
 use crate::search::SortKey;
 use crate::settings::Settings;
-use crate::theme::{self, Look, bold, pal};
+use crate::theme::{self, pal};
 use crate::ui::{KEYS, SYNTAX, symbol};
 use crate::{mcp, shell, update};
 use eframe::egui::{self, Align, Layout, vec2};
@@ -26,39 +27,17 @@ fn ms(d: Option<Duration>) -> String {
 /// What can be told about the index; nothing in it says whose PC this is.
 type Facts = Vec<(&'static str, String)>;
 
-fn fact(ui: &mut egui::Ui, name: &str, value: &str) {
-    ui.horizontal(|ui| {
-        ui.set_min_height(26.0);
-        ui.label(name);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.weak(value));
-    });
-}
-
-fn facts(ui: &mut egui::Ui, v: &[(&str, String)]) {
-    ui.add_space(6.0);
-    for (name, value) in v {
-        fact(ui, name, value);
-    }
-    ui.add_space(6.0);
-}
-
 pub(super) fn searching(ui: &mut egui::Ui, s: &mut Settings) {
-    heading(ui, "Matching");
-    card(ui, |ui| {
+    kit::group(ui, "Matching", |ui| {
         let o = &mut s.opts;
-        toggle(ui, &mut o.case, "Match case", "Ctrl+I");
-        line(ui);
-        toggle(ui, &mut o.word, "Match whole words", "Ctrl+B");
-        line(ui);
-        toggle(ui, &mut o.path, "Match the whole path", "Ctrl+U");
-        line(ui);
-        toggle(ui, &mut o.diacritics, "Tell é from e", "Ctrl+M");
-        line(ui);
-        toggle(ui, &mut o.regex, "Regular expressions", "Ctrl+R");
+        kit::switch(ui, &mut o.case, "Match case", "Ctrl+I");
+        kit::switch(ui, &mut o.word, "Match whole words", "Ctrl+B");
+        kit::switch(ui, &mut o.path, "Match the whole path", "Ctrl+U");
+        kit::switch(ui, &mut o.diacritics, "Tell é from e", "Ctrl+M");
+        kit::switch(ui, &mut o.regex, "Regular expressions", "Ctrl+R");
     });
-    heading(ui, "Results");
-    card(ui, |ui| {
-        row(ui, "Kind of files", "", |ui| {
+    kit::group(ui, "Results", |ui| {
+        kit::row(ui, "Kind of files", "", |ui| {
             egui::ComboBox::from_id_salt("kind")
                 .width(150.0)
                 .selected_text(FILTERS.get(s.filter).map_or("", |f| f.0))
@@ -68,9 +47,8 @@ pub(super) fn searching(ui: &mut egui::Ui, s: &mut Settings) {
                     }
                 });
         });
-        line(ui);
-        row(ui, "Sort by", "Or click a column's heading", |ui| {
-            theme::segmented(ui, &mut s.desc, &[(false, "Up"), (true, "Down")]);
+        kit::row(ui, "Sort by", "Or click a column's heading", |ui| {
+            kit::segmented(ui, &mut s.desc, &[(false, "Up"), (true, "Down")]);
             egui::ComboBox::from_id_salt("sort")
                 .width(120.0)
                 .selected_text(title(s.sort))
@@ -89,42 +67,59 @@ pub(super) fn searching(ui: &mut egui::Ui, s: &mut Settings) {
                     }
                 });
         });
-        line(ui);
-        toggle(ui, &mut s.folders_first, "Folders first", "");
-        line(ui);
-        toggle(ui, &mut s.single_click, "Open with a single click", "");
+        kit::switch(ui, &mut s.folders_first, "Folders first", "");
+        kit::switch(ui, &mut s.single_click, "Open with a single click", "");
     });
-    heading(ui, "Recent searches");
-    card(ui, |ui| {
-        toggle(
+    kit::group(ui, "List", |ui| {
+        kit::switch(ui, &mut s.compact, "Compact rows", "More of them at once");
+        kit::switch(ui, &mut s.stripes, "Striped rows", "");
+        kit::switch(ui, &mut s.preview, "Preview pane", "");
+        kit::switch(
+            ui,
+            &mut s.side_list,
+            "List at the side",
+            "Kinds of files and bookmarks",
+        );
+        kit::switch(
+            ui,
+            &mut s.filter_bar,
+            "Filters below the search box",
+            "While there is no list at the side",
+        );
+        kit::switch(ui, &mut s.status_bar, "Status bar", "");
+        columns(ui, s);
+    });
+    kit::group(ui, "Recent searches", |ui| {
+        kit::switch(
             ui,
             &mut s.keep_history,
             "Remember searches",
             "Those you opened something from",
         );
-        line(ui);
         let n = s.history.len();
-        row(ui, "Remembered", "", |ui| {
-            if ui.add_enabled(n > 0, egui::Button::new("Clear")).clicked() {
+        kit::row(ui, "Remembered", "", |ui| {
+            if kit::button(ui, "", "Clear", Look::Secondary, n > 0) {
                 s.history.clear();
             }
-            ui.weak(n.to_string());
+            kit::dim(ui, n.to_string());
         });
     });
 }
 
-pub(super) fn columns(ui: &mut egui::Ui, s: &mut Settings) {
-    heading(ui, "Columns");
-    card(ui, |ui| {
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(14.0, 8.0);
-            for c in s.columns.iter_mut().skip(1) {
-                ui.checkbox(&mut c.shown, title(c.key));
+/// Which columns the list shows: a row to find it by, and a pill for each.
+fn columns(ui: &mut egui::Ui, s: &mut Settings) {
+    kit::row(ui, "Columns", "Which ones to show", |_| {});
+    if kit::collecting(ui) {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for c in s.columns.iter_mut().skip(1) {
+            if theme::chip(ui, title(c.key), c.shown) {
+                c.shown = !c.shown;
             }
-        });
-        ui.add_space(8.0);
+        }
     });
+    ui.add_space(4.0);
 }
 
 fn code(ui: &mut egui::Ui, text: &str, rows: usize) {
@@ -138,7 +133,10 @@ fn code(ui: &mut egui::Ui, text: &str, rows: usize) {
 }
 
 pub(super) fn ai(ui: &mut egui::Ui, page: &mut Page) {
-    ui.add(egui::Label::new("An AI program that supports MCP can find files for you through Finder. It sees file and folder names, places, sizes and dates. It can't read what is inside files, or open, change or delete anything.").wrap());
+    kit::dim(
+        ui,
+        "An AI program that supports MCP can find files for you through Finder. It sees file and folder names, places, sizes and dates. It can't read what is inside files, or open, change or delete anything.",
+    );
     for (name, more, text, rows) in [
         (
             "Most AI programs",
@@ -153,23 +151,33 @@ pub(super) fn ai(ui: &mut egui::Ui, page: &mut Page) {
             2,
         ),
     ] {
-        heading(ui, name);
-        card(ui, |ui| {
-            row(ui, more, "", |ui| {
+        kit::group(ui, name, |ui| {
+            kit::row(ui, more, "", |ui| {
                 let done = page.copied == Some(name);
-                if ui.button(if done { "Copied" } else { "Copy" }).clicked() {
+                let (icon, word) = if done {
+                    (symbol::CHECK, "Copied")
+                } else {
+                    (symbol::COPIES, "Copy")
+                };
+                if kit::button(ui, icon, word, Look::Secondary, true) {
                     shell::copy_text(&text);
                     page.copied = Some(name);
                 }
             });
-            code(ui, &text, rows);
-            ui.add_space(10.0);
+            if !kit::collecting(ui) {
+                code(ui, &text, rows);
+                ui.add_space(10.0);
+            }
         });
     }
-    ui.weak(
+    kit::dim(
+        ui,
         "Then restart the AI program and ask, for example, \"find the PDFs I changed this week\".",
     );
-    ui.weak("It works best while Finder is open. If it is closed, the AI connection keeps an index of its own.");
+    kit::dim(
+        ui,
+        "It works best while Finder is open. If it is closed, the AI connection keeps an index of its own.",
+    );
 }
 
 /// The rows of a table that contain the text.
@@ -183,7 +191,7 @@ fn matching<'a>(
 }
 
 pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
-    theme::field(ui, &mut page.help, symbol::SEARCH, "Find in help", 300.0);
+    kit::field(ui, &mut page.help, symbol::SEARCH, "Find in help", 300.0);
     ui.add_space(6.0);
     let mut any = false;
     for (name, rows) in [
@@ -195,13 +203,12 @@ pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
             continue;
         }
         any = true;
-        heading(ui, name);
-        card(ui, |ui| {
-            ui.add_space(6.0);
+        kit::heading(ui, name);
+        kit::card(ui, |ui| {
             let left = (ui.available_width() * 0.4).min(270.0);
             for (k, (a, b)) in found.into_iter().enumerate() {
                 if k > 0 {
-                    line(ui);
+                    kit::line(ui);
                 }
                 ui.horizontal(|ui| {
                     ui.set_min_height(30.0);
@@ -221,11 +228,10 @@ pub(super) fn help(ui: &mut egui::Ui, page: &mut Page) {
                     }
                 });
             }
-            ui.add_space(6.0);
         });
     }
     if !any {
-        ui.weak("Nothing found");
+        kit::dim(ui, "Nothing found");
     }
 }
 
@@ -253,21 +259,20 @@ impl App {
     }
 
     pub(super) fn indexed(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-        heading(ui, "Drives");
-        card(ui, |ui| {
-            toggle(ui, &mut s.all_drives, "All drives in this PC", "");
-            line(ui);
+        kit::group(ui, "Drives", |ui| {
+            kit::switch(ui, &mut s.all_drives, "All drives in this PC", "");
             if s.all_drives {
-                toggle(ui, &mut s.usb, "USB drives", "While they are plugged in");
-            } else {
+                kit::switch(ui, &mut s.usb, "USB drives", "While they are plugged in");
+            } else if !kit::collecting(ui) {
+                kit::line(ui);
                 ui.horizontal_wrapped(|ui| {
                     ui.set_min_height(42.0);
-                    ui.label("Only");
+                    kit::dim(ui, "Only");
                     for d in shell::drives(s.usb) {
-                        let mut on = s.drives.contains(&d);
-                        if ui.toggle_value(&mut on, d.as_str()).changed() {
+                        let on = s.drives.contains(&d);
+                        if theme::chip(ui, d.as_str(), on) {
                             s.drives.retain(|x| *x != d);
-                            if on {
+                            if !on {
                                 s.drives.push(d);
                             }
                         }
@@ -275,55 +280,53 @@ impl App {
                 });
             }
         });
-        heading(ui, "Other folders and network places");
+        kit::heading(ui, "Other folders and network places");
         ui.push_id("in", |ui| {
             places(ui, &mut s.folders, &mut page.place, "None yet")
         });
-        heading(ui, "Leave out");
-        card(ui, |ui| {
-            toggle(ui, &mut s.skip_hidden, "Hidden files and folders", "");
-            line(ui);
-            toggle(ui, &mut s.skip_system, "System files and folders", "");
+        kit::group(ui, "Leave out", |ui| {
+            kit::switch(ui, &mut s.skip_hidden, "Hidden files and folders", "");
+            kit::switch(ui, &mut s.skip_system, "System files and folders", "");
         });
         ui.push_id("out", |ui| {
             places(ui, &mut s.excluded, &mut page.exclude, "No other folders")
         });
-        ui.weak("Changes here count when you leave Settings.");
-        heading(ui, "Index");
-        card(ui, |ui| {
-            facts(ui, &self.index_facts());
-            line(ui);
+        kit::dim(ui, "Changes here count when you leave Settings.");
+        kit::group(ui, "Index", |ui| {
+            for (name, value) in self.index_facts() {
+                kit::row(ui, name, "", |ui| {
+                    kit::dim(ui, value);
+                });
+            }
             let busy = self.e.status.lock().indexing;
             let more = if busy {
                 "Indexing..."
             } else {
                 "Reads everything anew"
             };
-            row(ui, "Rebuild the index", more, |ui| {
-                if ui
-                    .add_enabled(!busy, egui::Button::new("Rebuild now"))
-                    .clicked()
-                {
+            kit::row(ui, "Rebuild the index", more, |ui| {
+                if kit::button(ui, symbol::SYNC, "Rebuild now", Look::Secondary, !busy) {
                     self.e.send(Msg::Rescan);
                 }
             });
-            line(ui);
             let admin = shell::elevated();
             let more = if admin {
                 "Finder runs as administrator"
             } else {
                 "Reads NTFS drives faster, until Finder is closed"
             };
-            row(ui, "Administrator", more, |ui| {
-                if ui
-                    .add_enabled(!admin, egui::Button::new("Restart as administrator"))
-                    .clicked()
-                {
+            kit::row(ui, "Administrator", more, |ui| {
+                if kit::button(
+                    ui,
+                    symbol::ADMIN,
+                    "Restart as administrator",
+                    Look::Secondary,
+                    !admin,
+                ) {
                     page.elevate = true;
                 }
             });
-            line(ui);
-            toggle(
+            kit::switch(
                 ui,
                 &mut s.always_admin,
                 "Always start as administrator",
@@ -335,153 +338,90 @@ impl App {
         }
     }
 
-    pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
-        let p = pal(ui);
-        let here = format!("Finder {VERSION}");
+    /// Where the update is, for the card in Settings and the banner above the list.
+    pub(super) fn update_state(&self, checked: u64, from: &str) -> kit::Update {
         let stage = update::stage();
-        let (icon, tint, said, more) = match (&self.news, self.looking) {
-            (Some(r), _) if matches!(stage, update::Stage::Getting(_)) => (
-                symbol::DOWNLOAD,
-                p.accent_text(),
-                format!("Downloading version {}", r.version),
-                "It is checked against GitHub's checksum, then installed".into(),
-            ),
-            (Some(r), _) if stage == update::Stage::Installing => (
-                symbol::SYNC,
-                p.accent_text(),
-                format!("Installing version {}", r.version),
-                "Finder closes and opens again by itself".into(),
-            ),
-            (Some(_), _) if matches!(stage, update::Stage::Failed(_)) => (
-                symbol::WARN,
-                p.warn,
-                "The update didn't work".into(),
-                match &stage {
-                    update::Stage::Failed(e) => e.clone(),
-                    _ => String::new(),
-                },
-            ),
-            (_, Looking::Now) => (
-                symbol::SYNC,
-                p.dim,
-                "Looking for a new version".into(),
-                here,
-            ),
-            (Some(r), _) => (
-                symbol::DOWNLOAD,
-                p.accent_text(),
-                format!("Version {} is available", r.version),
-                format!("You have {VERSION}"),
-            ),
-            (None, Looking::Latest) => (
-                symbol::CHECK,
-                p.ok,
-                "You have the newest version".into(),
-                here,
-            ),
-            (None, Looking::Failed) => (
-                symbol::WARN,
-                p.warn,
-                "That didn't work".into(),
-                "No releases could be read at that address".into(),
-            ),
-            (None, Looking::No) => {
-                let more = match s.update_checked {
-                    0 => "Not checked yet".into(),
-                    t => format!(
-                        "Last checked {}",
-                        shell::date(t.min(u32::MAX as u64) as u32)
-                    ),
-                };
-                (symbol::SYNC, p.dim, here, more)
+        let version = |r: &update::Release| r.version.clone();
+        match (&self.news, self.looking, stage) {
+            (Some(r), _, update::Stage::Getting(share)) => kit::Update::Downloading {
+                version: version(r),
+                share,
+            },
+            (Some(r), _, update::Stage::Installing) => kit::Update::Installing {
+                version: version(r),
+            },
+            (Some(r), _, update::Stage::Ready(_)) => kit::Update::Ready {
+                version: version(r),
+            },
+            (Some(_), _, update::Stage::Failed(e)) => kit::Update::Failed(e),
+            (_, Looking::Now, _) => kit::Update::Checking,
+            (Some(r), _, _) => kit::Update::Available {
+                version: version(r),
+                can_download: r.installable(from),
+            },
+            (None, Looking::Latest, _) => kit::Update::Latest,
+            (None, Looking::Failed, _) => {
+                kit::Update::Failed("No releases could be read at that address".into())
             }
+            (None, Looking::No, _) => kit::Update::Idle {
+                last: (checked != 0).then(|| shell::date(checked.min(u64::from(u32::MAX)) as u32)),
+            },
+        }
+    }
+
+    /// Does what the card or the banner was asked to.
+    pub(super) fn update_act(
+        &mut self,
+        ctx: &egui::Context,
+        act: kit::UpdateAct,
+        from: &str,
+        early: bool,
+    ) {
+        let wake = || {
+            let c = ctx.clone();
+            move || c.request_repaint()
         };
-        card(ui, |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(46.0, 46.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(r.center(), 22.0, theme::alpha(tint, 40));
-                theme::icon_at(ui, r.center(), icon, 18.0, tint);
-                ui.add_space(4.0);
-                let room = (ui.available_width() - 150.0).max(100.0);
-                ui.allocate_ui_with_layout(vec2(room, 46.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(room);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add_space(3.0);
-                    ui.label(egui::RichText::new(said).font(bold(15.0)));
-                    ui.label(egui::RichText::new(more).size(12.0).weak());
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.looking == Looking::Now {
-                        ui.spinner();
-                    } else if let Some(r) = &self.news {
-                        match stage {
-                            update::Stage::Getting(share) => {
-                                let bar = egui::ProgressBar::new(share)
-                                    .desired_width(130.0)
-                                    .show_percentage();
-                                ui.add(bar);
-                            }
-                            update::Stage::Installing => {
-                                ui.spinner();
-                            }
-                            _ if r.installable(&s.update_from) => {
-                                let ctx = ui.ctx().clone();
-                                if theme::button(
-                                    ui,
-                                    symbol::DOWNLOAD,
-                                    "Update",
-                                    Look::Primary,
-                                    true,
-                                ) {
-                                    update::install(r.clone(), move || ctx.request_repaint());
-                                }
-                            }
-                            _ => {
-                                if theme::button(ui, symbol::OPEN, "Open", Look::Primary, true) {
-                                    update::open_page(&s.update_from, &r.version);
-                                }
-                            }
-                        }
-                    } else if theme::button(ui, symbol::SYNC, "Check now", Look::Primary, true) {
-                        self.looking = Looking::Now;
-                        let c = ui.ctx().clone();
-                        update::check(&s.update_from, s.update_early, true, move || {
-                            c.request_repaint()
-                        });
-                    }
-                });
-            });
-            ui.add_space(8.0);
+        let news = self.news.clone();
+        match (act, news) {
+            (kit::UpdateAct::Download | kit::UpdateAct::TryAgain, Some(r)) => {
+                update::fetch_setup(r, wake());
+            }
+            (kit::UpdateAct::Check | kit::UpdateAct::TryAgain, _) => {
+                self.looking = Looking::Now;
+                update::check(from, early, true, wake());
+            }
+            (kit::UpdateAct::Install, _) => update::install(wake()),
+            (kit::UpdateAct::Open, Some(r)) => update::open_page(from, &r.version),
+            _ => {}
+        }
+    }
+
+    pub(super) fn updates(&mut self, ui: &mut egui::Ui, s: &mut Settings, page: &mut Page) {
+        let p = pal();
+        let state = self.update_state(s.update_checked, &s.update_from);
+        kit::card(ui, |ui| {
+            if let Some(act) = kit::update_card(ui, "Finder", VERSION, &state, false) {
+                self.update_act(&ui.ctx().clone(), act, &s.update_from, s.update_early);
+            }
         });
-        card(ui, |ui| {
-            toggle(
+        let before = (s.update_early, s.update_from.clone());
+        kit::group(ui, "", |ui| {
+            kit::switch(
                 ui,
                 &mut s.updates,
                 "Check automatically",
                 "Once a day, when Finder starts",
             );
-        });
-        let before = (s.update_early, s.update_from.clone());
-        card(ui, |ui| {
-            toggle(
+            kit::switch(
                 ui,
                 &mut s.update_early,
                 "Include test versions",
                 "Newer, but less tried",
             );
-        });
-        card(ui, |ui| {
             let more = "Where releases are published, as owner/name";
-            row(ui, "GitHub address", more, |ui| {
+            kit::row(ui, "GitHub address", more, |ui| {
                 let mut text = page.from.clone().unwrap_or_else(|| s.update_from.clone());
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut text)
-                        .hint_text("owner/name")
-                        .margin(egui::Margin::symmetric(10, 7))
-                        .desired_width(200.0),
-                );
+                let r = kit::field(ui, &mut text, symbol::LINK, "owner/name", 230.0);
                 let good = update::address(&text);
                 let (icon, tint) = if good.is_some() {
                     (symbol::CHECK, p.ok)
@@ -500,9 +440,8 @@ impl App {
                 }
             });
             if s.update_from != update::project() {
-                line(ui);
-                row(ui, "Finder's own address", update::project(), |ui| {
-                    if ui.button("Use it").clicked() {
+                kit::row(ui, "Finder's own address", update::project(), |ui| {
+                    if kit::button(ui, "", "Use it", Look::Secondary, true) {
                         s.update_from = update::project().into();
                         page.from = None;
                     }
@@ -513,16 +452,18 @@ impl App {
             self.news = None;
             self.looking = Looking::No;
         }
-        ui.weak(if s.update_from == update::project() {
-            "Updates install only when you choose, from Finder's own releases, after the download is checked against GitHub's checksum."
-        } else {
-            "Releases from another address are only shown, never installed."
-        });
+        kit::dim(
+            ui,
+            if s.update_from == update::project() {
+                "Updates install only when you choose, from Finder's own releases, after the download is checked against GitHub's checksum."
+            } else {
+                "Releases from another address are only shown, never installed."
+            },
+        );
     }
 
     pub(super) fn about(&mut self, ui: &mut egui::Ui, page: &mut Page) {
-        card(ui, |ui| {
-            ui.add_space(10.0);
+        kit::card(ui, |ui| {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), egui::Sense::hover());
                 theme::logo(ui, r);
@@ -530,43 +471,41 @@ impl App {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Finder").font(bold(24.0)));
-                    let what = format!("Version {VERSION}  ·  a fast file search for Windows");
-                    ui.add(egui::Label::new(egui::RichText::new(what).weak()).wrap());
+                    ui.label(egui::RichText::new("Finder").heading());
+                    kit::dim(
+                        ui,
+                        format!("Version {VERSION}  ·  a fast file search for Windows"),
+                    );
                 });
             });
-            ui.add_space(10.0);
         });
         let web = |ui: &mut egui::Ui, path: &str| {
-            if theme::button(ui, symbol::OPEN, "Open", Look::Quiet, true) {
+            if kit::button(ui, symbol::OPEN, "Open", Look::Secondary, true) {
                 shell::open_web(&format!("{PROJECT}{path}"));
             }
         };
-        card(ui, |ui| {
+        kit::group(ui, "", |ui| {
             let at = PROJECT.trim_start_matches("https://");
-            row(ui, "Source and releases", at, |ui| web(ui, ""));
-        });
-        card(ui, |ui| {
+            kit::row(ui, "Source and releases", at, |ui| web(ui, ""));
             let n = self.e.index.read().alive as u64;
             let said = format!("{} files and folders", shell::thousands(n));
-            row(ui, "Index", &said, |ui| {
-                if theme::button(ui, symbol::DRIVE, "Show", Look::Quiet, true) {
+            kit::row(ui, "Index", &said, |ui| {
+                if kit::button(ui, symbol::DRIVE, "Show", Look::Secondary, true) {
                     page.next = Some(Tab::Index);
                 }
             });
         });
-        card(ui, |ui| {
-            row(ui, "Report a problem", "On GitHub", |ui| web(ui, "/issues"));
-            line(ui);
+        kit::group(ui, "", |ui| {
+            kit::row(ui, "Report a problem", "On GitHub", |ui| web(ui, "/issues"));
             let more = "Nothing in them names your files, drives or folders";
-            row(ui, "Details for a report", more, |ui| {
+            kit::row(ui, "Details for a report", more, |ui| {
                 let done = page.copied == Some("details");
                 let (icon, word) = if done {
                     (symbol::CHECK, "Copied")
                 } else {
                     (symbol::COPIES, "Copy")
                 };
-                if theme::button(ui, icon, word, Look::Quiet, true) {
+                if kit::button(ui, icon, word, Look::Secondary, true) {
                     let mut v = self.index_facts();
                     v.push(("Program memory", shell::big_size(shell::memory())));
                     let admin = if shell::elevated() { "Yes" } else { "No" };
@@ -576,16 +515,14 @@ impl App {
                 }
             });
             if let Some(d) = crate::crash::dir().filter(|d| d.exists()) {
-                line(ui);
                 let more = "They can contain file names; check them before sharing";
-                row(ui, "Crash reports", more, |ui| {
-                    if theme::button(ui, symbol::FOLDER, "Open folder", Look::Quiet, true) {
+                kit::row(ui, "Crash reports", more, |ui| {
+                    if kit::button(ui, symbol::FOLDER, "Open folder", Look::Secondary, true) {
                         shell::explore(&d.to_string_lossy());
                     }
                 });
             }
-            line(ui);
-            row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
+            kit::row(ui, "Licence", "MIT", |ui| web(ui, "/blob/main/LICENSE"));
         });
     }
 

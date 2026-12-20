@@ -1,8 +1,9 @@
 //! The menu and the dialogs.
 use super::{App, Dialog, Tab};
+use crate::kit::{self, Look};
 use crate::settings::Bookmark;
 use crate::shell;
-use crate::theme::{self, Look, pal};
+use crate::theme::pal;
 use crate::ui::{icon_button, new_window, paint_button, symbol};
 use eframe::egui::{self, Align2, Key, pos2, vec2};
 
@@ -177,17 +178,17 @@ impl App {
                     }
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
                     if let Some(e) = error {
-                        ui.colored_label(pal(ui).danger, e.as_str());
+                        ui.colored_label(pal().danger, e.as_str());
                     }
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if theme::button(ui, "", "Rename", Look::Primary, true) || enter {
+                        if kit::button(ui, "", "Rename", Look::Primary, true) || enter {
                             match shell::rename(path, name.trim()) {
                                 Ok(()) => done = true,
                                 Err(e) => *error = Some(e),
                             }
                         }
-                        done |= theme::button(ui, "", "Cancel", Look::Quiet, true);
+                        done |= kit::button(ui, "", "Cancel", Look::Secondary, true);
                     });
                 });
             }
@@ -203,7 +204,7 @@ impl App {
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        let add = theme::button(ui, "", "Add", Look::Primary, true);
+                        let add = kit::button(ui, "", "Add", Look::Primary, true);
                         if (add || enter) && !name.trim().is_empty() {
                             self.s.bookmarks.push(Bookmark {
                                 name: name.trim().to_string(),
@@ -213,7 +214,7 @@ impl App {
                             });
                             done = true;
                         }
-                        done |= theme::button(ui, "", "Cancel", Look::Quiet, true);
+                        done |= kit::button(ui, "", "Cancel", Look::Secondary, true);
                     });
                 });
             }
@@ -235,7 +236,7 @@ impl App {
                     if self.s.bookmarks.is_empty() {
                         ui.weak("No bookmarks yet");
                     }
-                    done |= theme::button(ui, "", "Close", Look::Quiet, true);
+                    done |= kit::button(ui, "", "Close", Look::Secondary, true);
                 });
             }
             Dialog::Options(_) | Dialog::Duplicates | Dialog::Space => {}
