@@ -108,12 +108,6 @@ enum Act {
     Properties,
 }
 
-/// How much of the window's own colour is left on glass. Dark needs more, or bright things behind it turn it a muddy
-/// grey.
-fn tint(dark: bool) -> f32 {
-    if dark { 0.74 } else { 0.62 }
-}
-
 /// The settings file was changed by someone else.
 static EDITED: AtomicBool = AtomicBool::new(false);
 
@@ -859,28 +853,23 @@ impl App {
             });
     }
 
+    /// Whether Windows lets the desktop shine through. A picture has no desktop behind it, so it gets no glass.
     fn is_glass(&self) -> bool {
-        self.glass.is_some_and(|g| g.1) || self.shot.is_some()
+        self.glass.is_some_and(|g| g.1) && self.shot.is_none()
     }
 
     /// The window's own colour, its edge and its title bar.
     fn window(&mut self, ui: &mut egui::Ui) {
-        let p = theme::pal();
         let all = ui.ctx().content_rect();
-        let base = match theme::look().tint {
-            Some(clear) => {
-                let a = ui::opacity(tint(p.dark), clear);
-                theme::alpha(p.base, (a * 255.0) as u8)
-            }
-            None => p.base,
-        };
-        if self.shot.is_some() {
-            theme::wallpaper(ui, all);
-        }
-        ui.painter().rect_filled(all, 0.0, base);
         let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
         let round = titlebar::round() && !maximized && !self.full_screen && self.shot.is_none();
-        theme::glow(ui, all, if round { theme::ROUND } else { 0 });
+        let corner = if round { theme::ROUND } else { 0 };
+        // Without glass the colours of a wallpaper stand behind the tint, in the manner of NetScan.
+        if theme::look().tint.is_none() {
+            theme::wallpaper(ui, all);
+        }
+        ui.painter().rect_filled(all, corner, theme::tint());
+        theme::glow(ui, all, corner);
         if self.full_screen {
             return;
         }
@@ -1190,7 +1179,7 @@ impl eframe::App for App {
         theme::sync(ui);
         if theme::set(
             &self.s.accent,
-            self.is_glass().then_some(self.s.clear),
+            self.is_glass().then_some(100 - self.s.clear.min(100)),
             self.s.text_size,
         ) {
             theme::styles(&ctx);
