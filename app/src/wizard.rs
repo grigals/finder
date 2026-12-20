@@ -373,8 +373,8 @@ impl eframe::App for Wizard {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         if stage != Stage::Working {
-            let at = pos2(bar.right() - 50.0, bar.top() + 4.0);
-            let r = Rect::from_min_size(at, vec2(46.0, 34.0)).shrink(2.0);
+            let at = pos2(bar.right() - theme::CAPTION, bar.top());
+            let r = Rect::from_min_size(at, vec2(theme::CAPTION, theme::TITLE));
             close |= theme::caption(ui, r, symbol::CLOSE, "Close", true);
         }
 
