@@ -4,7 +4,7 @@ use crate::index::{ATTR_HIDDEN, Index};
 use crate::search::SortKey;
 use crate::settings::{Column, Settings, TEXT_SIZE, TEXT_SIZES};
 use crate::shell;
-use crate::theme::{self, alpha, bold, pal};
+use crate::theme::{self, alpha, body, bold, pal};
 use crate::ui::{
     bar, compact_menu, highlight, icon_button, icon_font, menu_item, menu_strip, paint_button,
     shade, symbol,
@@ -163,7 +163,7 @@ impl App {
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
             .margin(egui::Margin::symmetric(0, 4))
-            .font(FontId::proportional(15.0));
+            .font(body(&pal(), 2.0));
         let mut out = edit.show(ui_);
         if self.focus_search {
             self.focus_search = false;
@@ -242,7 +242,7 @@ impl App {
                 return;
             }
             let n = self.count();
-            ui.style_mut().override_font_id = Some(FontId::proportional(12.5));
+            ui.style_mut().override_font_id = Some(body(&pal(), -2.0));
             ui.visuals_mut().override_text_color = Some(pal().dim);
             ui.label(if n == 1 {
                 "1 object".to_string()
@@ -354,8 +354,8 @@ impl App {
         let p = pal();
         let line = p.line;
         let look = Look {
-            font: FontId::proportional(size),
-            bold: bold(size),
+            font: body(&pal(), 0.0),
+            bold: bold(&pal(), 0.0),
             text: p.text,
             soft: p.dim,
             weak: p.faint,
@@ -427,7 +427,7 @@ impl App {
                 pos2(px, cell.center().y),
                 al,
                 title(key),
-                FontId::proportional(12.5),
+                theme::body(&pal(), -2.0),
                 if self.s.sort == key {
                     look.text
                 } else {
@@ -677,7 +677,7 @@ impl App {
                 pos2(body.center().x, body.top() + 40.0),
                 Align2::CENTER_CENTER,
                 t,
-                FontId::proportional(14.0),
+                theme::body(&pal(), 0.0),
                 look.weak,
             );
         }

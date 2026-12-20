@@ -1,6 +1,6 @@
 //! The window that installs, updates or removes Finder. The installer and the program share it.
 use crate::kit::Look;
-use crate::theme::{self, Pal, alpha, bold, pal};
+use crate::theme::{self, Pal, alpha, body, bold, pal};
 use crate::titlebar;
 use crate::ui::{self, symbol};
 use eframe::egui::{
@@ -181,7 +181,7 @@ impl Wizard {
                     Task::Update => "Update Finder",
                     Task::Remove => "Remove Finder",
                 };
-                ui.label(RichText::new(text).font(bold(24.0)));
+                ui.label(RichText::new(text).heading());
                 let v = format!("Version {}", self.version);
                 ui.label(RichText::new(v).color(p.dim));
             });
@@ -294,9 +294,9 @@ fn switch(ui: &mut Ui, on: &mut bool, title: &str, more: &str) {
                     ui.set_width(room);
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.add_space(if more.is_empty() { 13.0 } else { 10.0 });
-                    ui.label(RichText::new(title).size(14.0));
+                    ui.label(RichText::new(title).font(body(&pal(), 0.0)));
                     if !more.is_empty() {
-                        ui.label(RichText::new(more).size(12.0).color(p.faint));
+                        ui.label(RichText::new(more).font(body(&pal(), -2.0)).color(p.faint));
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -309,7 +309,7 @@ fn switch(ui: &mut Ui, on: &mut bool, title: &str, more: &str) {
 
 fn note(ui: &mut Ui, text: &str) {
     let c = pal().faint;
-    ui.add(egui::Label::new(RichText::new(text).size(12.5).color(c)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).font(body(&pal(), -2.0)).color(c)).wrap());
 }
 
 /// How it went.
@@ -321,7 +321,7 @@ fn message(ui: &mut Ui, icon: &str, c: Color32, what: &str, more: &str) {
         ui.painter().circle_filled(r.center(), 35.0, alpha(c, 40));
         theme::icon_at(ui, r.center(), icon, 30.0, c);
         ui.add_space(10.0);
-        ui.label(RichText::new(what).font(bold(17.0)));
+        ui.label(RichText::new(what).font(bold(&pal(), 4.0)));
         if !more.is_empty() {
             ui.add(egui::Label::new(RichText::new(more).color(p.dim)).wrap());
         }

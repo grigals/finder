@@ -5,7 +5,7 @@ use crate::engine::Msg;
 use crate::kit::Look;
 use crate::search::SortKey;
 use crate::settings::Settings;
-use crate::theme::{self, bold, pal};
+use crate::theme::{self, body, bold, pal};
 use crate::ui::{KEYS, SYNTAX, symbol};
 use crate::{mcp, shell, update};
 use eframe::egui::{self, Align, Layout, vec2};
@@ -410,8 +410,8 @@ impl App {
                     ui.set_width(room);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.add_space(3.0);
-                    ui.label(egui::RichText::new(said).font(bold(15.0)));
-                    ui.label(egui::RichText::new(more).size(12.0).weak());
+                    ui.label(egui::RichText::new(said).font(bold(&pal(), 2.0)));
+                    ui.label(egui::RichText::new(more).font(body(&pal(), -2.0)).weak());
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.looking == Looking::Now {
@@ -531,7 +531,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Finder").font(bold(24.0)));
+                    ui.label(egui::RichText::new("Finder").heading());
                     let what = format!("Version {VERSION}  ·  a fast file search for Windows");
                     ui.add(egui::Label::new(egui::RichText::new(what).weak()).wrap());
                 });
