@@ -322,6 +322,21 @@ fn blob(center: Pos2, radius: f32, c: Color32) -> Shape {
     Shape::mesh(m)
 }
 
+/// The window's own colour over the desktop, or over what stands in for it. `tint` is how solid it is, in percent;
+/// without glass it is the middle.
+pub fn tint() -> Color32 {
+    let Look { dark, tint, .. } = look();
+    const WITHOUT_GLASS: u8 = 50;
+    let t = f32::from(tint.unwrap_or(WITHOUT_GLASS).min(100)) / 100.0;
+    let part = |least: f32, most: f32| (least + (most - least) * t) as u8;
+    let a = if dark {
+        part(70.0, 250.0)
+    } else {
+        part(110.0, 255.0)
+    };
+    alpha(pal().base, a)
+}
+
 /// In a picture there is no desktop behind the glass; a soft wallpaper stands in for it.
 pub fn wallpaper(ui: &Ui, r: Rect) {
     let rgb = Color32::from_rgb;
@@ -369,7 +384,9 @@ pub fn glow(ui: &Ui, r: Rect, round: u8) {
 /// One of the buttons in a title bar.
 pub fn caption(ui: &mut Ui, r: Rect, icon: &str, name: &str, red: bool) -> bool {
     let p = pal();
-    let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
+    let resp = ui
+        .interact(r, ui.scope_id().with(name), Sense::click())
+        .on_hover_text(name);
     mark_button(&resp, name);
     let hot = resp.hovered();
     if hot {
@@ -450,10 +467,10 @@ pub fn title_bar(ui: &mut Ui, bar: Rect) -> bool {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!large));
     }
     let y = bar.center().y;
-    let mark = Rect::from_center_size(pos2(bar.left() + 28.0, y), vec2(24.0, 24.0));
+    let mark = Rect::from_center_size(pos2(bar.left() + 27.0, y), vec2(22.0, 22.0));
     logo(ui, mark);
     ui.painter().text(
-        pos2(bar.left() + 48.0, y),
+        pos2(bar.left() + 47.0, y),
         Align2::LEFT_CENTER,
         "Finder",
         bold(&pal(), 0.0),
@@ -765,6 +782,16 @@ mod tests {
                 );
             }
         }
+        set("#5B8CFF", None, 14);
+
+        // The window gets more solid with its tint, and without glass it is in the middle.
+        let solid = |percent| {
+            set("#5B8CFF", percent, 14);
+            tint().a()
+        };
+        assert!(solid(Some(0)) < solid(Some(50)) && solid(Some(50)) < solid(Some(100)));
+        assert_eq!(solid(None), solid(Some(50)));
+        assert!(solid(Some(100)) >= 250);
         set("#5B8CFF", None, 14);
     }
 
