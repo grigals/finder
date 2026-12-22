@@ -1,7 +1,7 @@
 > [!IMPORTANT]
 > **DEVELOPER NOTE**
 >
-> This is my attempt to re-write a modern vibe coded alternative to a combination of tools I've used for over 10 years. Fast file search, duplicate file finding and locating what is causing a full diskspace.
+> This is my attempt to re-write a modern vibe coded alternative to a combination of tools I've used for over 10 years. Fast file search, duplicate file finding and locating what is filling up the disk.
 >
 > Feel free to submit ideas or a PR.
 
@@ -81,19 +81,33 @@ a path containing `program`:
 | `dm:last7days` | by date modified |
 | `folder:` / `file:` | only folders / only files |
 | `path:photos` | anywhere in the path |
+| `in:c:\photos` | anywhere inside a folder; `parent:` for directly inside |
 | `pic:` `video:` `audio:` `doc:` `zip:` `exe:` | by kind |
 | `regex:^img.*\.png$` | regular expression |
 | `content:todo` | text inside files (slow) |
+| `child:package.json` | folders that contain it |
+| `empty:` | empty folders |
 | `dupe:` | repeated names |
 | `dupecontent:` | files with the same contents (slow) |
 
 `F1` lists everything.
 
+| Keys | Action |
+| --- | --- |
+| `Enter` / `Ctrl+Enter` | open / open file location |
+| `Ctrl+Shift+C` | copy the full name |
+| `F2` / `Del` | rename / move to the Recycle Bin |
+| `Alt+P` | preview pane |
+| `Ctrl+D` | bookmark this search |
+| `Ctrl+S` | export the results as CSV, EFU or text |
+| `Ctrl+N` / `Ctrl+T` | new window / keep on top |
+
 ## Duplicates
 
 Files with the same contents, in the folders you choose, of any kind or only the file types you name. Select copies
-by date, folder or name, such as every `photo (1).jpg`, `photo - Copy.jpg` or `photo copy 2.jpg` beside its `photo.jpg`, then move them to the Recycle Bin all at
-once or one group at a time. One copy always stays, unless you confirm, each time, that you want every copy gone.
+by date, folder or name, such as every `photo (1).jpg`, `photo - Copy.jpg` or `photo copy 2.jpg` beside its
+`photo.jpg`, then move them to the Recycle Bin all at once or one group at a time. Each is compared byte by byte with
+one that stays before it goes. One copy always stays, unless you confirm, each time, that you want every copy gone.
 
 <img src="docs/screenshots/duplicates.png" alt="Duplicates found in a folder of photos and downloads">
 
@@ -166,6 +180,7 @@ sfind -n 20 --sort size "ext:pdf dm:thisyear"
 | `--mcp` | runs the MCP server |
 | `--background` | starts in the notification area |
 | `--bench` | measures speed |
+| `--install` / `--uninstall` | installs or removes the program; `--silent` asks nothing |
 
 ## AI tools
 
@@ -224,8 +239,7 @@ It uses the program's `--screenshot` mode, which lists only Windows' own folders
 
 GitHub Actions checks, builds and tests every push, and builds the installer. To publish a release, run
 `python ..\app-standards\scripts\appkit.py release x.y.z` on a commit of main whose CI passed, then push main and the
-tag. The release workflow
-publishes the installer that CI on main built, with `SHA256SUMS.txt`.
+tag. The release workflow publishes the installer that CI on main built, with `SHA256SUMS.txt`.
 
 </details>
 

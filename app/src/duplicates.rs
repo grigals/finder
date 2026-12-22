@@ -259,11 +259,6 @@ pub fn extensions(typed: &str) -> String {
     v.join(";")
 }
 
-/// The part of a path after the last backslash.
-fn file_name(path: &str) -> &str {
-    path.rsplit('\\').next().unwrap_or(path)
-}
-
 /// The word for "copy" that Windows Explorer puts after " - " in its main languages, in lower case.
 const COPY_WORDS: [&str; 18] = [
     "copy",
@@ -418,7 +413,7 @@ pub fn choose(groups: &[Group], keep: &Keep) -> HashSet<At> {
                     .collect()
             }
             Keep::Originals => {
-                let names: Vec<&str> = c.iter().map(|x| file_name(&x.path)).collect();
+                let names: Vec<&str> = c.iter().map(|x| shell::file_name(&x.path)).collect();
                 all.filter(|&k| {
                     !copy_named(names[k]) && !names.iter().any(|o| named_after(names[k], o))
                 })
@@ -429,7 +424,7 @@ pub fn choose(groups: &[Group], keep: &Keep) -> HashSet<At> {
                     .split(';')
                     .filter(|p| !p.trim().is_empty())
                     .collect();
-                let hit = |k: usize| ps.iter().any(|p| like(file_name(&c[k].path), p));
+                let hit = |k: usize| ps.iter().any(|p| like(shell::file_name(&c[k].path), p));
                 if ps.is_empty() {
                     vec![]
                 } else {
@@ -575,15 +570,20 @@ pub fn remove(
     out
 }
 
-/// Removes a copy that has no other copy left to compare with.
-fn last(c: &Copy, size: u64, recycle: &impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
-    let f = hold(c, size, true)?;
+/// Hands a held copy to `recycle`, lets go of it, and makes sure it went.
+fn bin(c: &Copy, held: File, recycle: &impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
     recycle(&c.path)?;
-    drop(f);
+    drop(held);
     if stat(&c.path).is_some() {
         return Err("Windows didn't move it".into());
     }
     Ok(())
+}
+
+/// Removes a copy that has no other copy left to compare with.
+fn last(c: &Copy, size: u64, recycle: &impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+    let f = hold(c, size, true)?;
+    bin(c, f, recycle)
 }
 
 fn one(
@@ -602,12 +602,7 @@ fn one(
     if !equal(&mut f, kept, cancel)? {
         return Err("It is not the same as the one that stays".into());
     }
-    recycle(&c.path)?;
-    drop(f);
-    if stat(&c.path).is_some() {
-        return Err("Windows didn't move it".into());
-    }
-    Ok(())
+    bin(c, f, recycle)
 }
 
 impl Report {
@@ -690,7 +685,7 @@ mod tests {
         find(w, &Progress::default()).unwrap()
     }
     fn names(r: &Report) -> Vec<Vec<String>> {
-        let name = |c: &Copy| c.path.rsplit('\\').next().unwrap().to_string();
+        let name = |c: &Copy| shell::file_name(&c.path).to_string();
         r.groups
             .iter()
             .map(|g| g.copies.iter().map(name).collect())
