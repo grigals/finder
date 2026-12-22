@@ -50,5 +50,5 @@ Details: standards/testing.md.
 - Updates install only from `update::project()` (`APP_REPO`, else the repository in Cargo.toml); another repo set in Settings is shown, never installed. Keep it that way.
 - `--demo` and `--screenshot` index a few Windows folders only, save nothing and never touch the running or installed copy.
 - Try a branch on the PC before CI: `powershell -ExecutionPolicy Bypass -File scripts\try.ps1 <branch>`.
-- Pictures: `python scripts/pictures.py` (needs a release build), `--demo` style data only.
+- Pictures: `python scripts/pictures.py` (needs a build in `app/target/debug`; `scripts\try.ps1` makes one), `--demo` style data only.
 - Settings page order is tested in `app/options.rs`; it follows standards/look-and-feel.md#settings.

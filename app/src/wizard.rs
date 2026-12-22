@@ -51,7 +51,7 @@ pub struct Pose {
 pub enum End {
     /// The person changed their mind, or it didn't work.
     Nothing,
-    Done(#[allow(dead_code)] Choices), // only the installer looks at them
+    Done(Choices),
     /// There was no way to show a window.
     NoWindow,
 }
@@ -263,15 +263,7 @@ impl Wizard {
             let (file, taken) = (p.file.clone(), self.taken.clone());
             ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::ScreenshotCallback::new(
                 move |img| {
-                    let [w, h] = img.resolution();
-                    if let Ok(f) = std::fs::File::create(&file) {
-                        let mut e = png::Encoder::new(f, w as u32, h as u32);
-                        e.set_color(png::ColorType::Rgba);
-                        let px: Vec<u8> = img.pixels().iter().flat_map(|p| p.to_array()).collect();
-                        if let Ok(mut w) = e.write_header() {
-                            let _ = w.write_image_data(&px);
-                        }
-                    }
+                    crate::ui::save_png(&file, &img, false);
                     taken.store(true, SeqCst);
                 },
             )));

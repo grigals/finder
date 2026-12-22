@@ -250,7 +250,7 @@ impl Engine {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn scan(
     roots: &[String],
     rules: &Rules,

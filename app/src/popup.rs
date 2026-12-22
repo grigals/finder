@@ -149,6 +149,204 @@ struct State {
     tint: Option<([u8; 3], u8)>,
 }
 
+/// Glance has colours of its own: what is behind the glass shows through.
+struct Colours {
+    dark: bool,
+    strong: Color32,
+    soft: Color32,
+    edge: Color32,
+}
+
+impl Colours {
+    fn new(dark: bool) -> Colours {
+        let edge = if dark {
+            Color32::from_white_alpha(40)
+        } else {
+            Color32::from_black_alpha(30)
+        };
+        let (strong, soft) = if dark {
+            (Color32::WHITE, Color32::from_gray(190))
+        } else {
+            (Color32::from_gray(15), Color32::from_gray(55))
+        };
+        Colours {
+            dark,
+            strong,
+            soft,
+            edge,
+        }
+    }
+}
+
+/// Where a result is drawn.
+struct Row {
+    k: usize,
+    rr: Rect,
+    /// The part of the window the results are in.
+    list: Rect,
+    /// The mouse moved, so the row under it is picked out.
+    live: bool,
+}
+
+impl State {
+    /// Draws one result; what was asked of it, if anything.
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        h: &Hit,
+        marks: &[Vec<u8>],
+        at: Row,
+        c: &Colours,
+    ) -> Option<Do> {
+        let Row { k, rr, list, live } = at;
+        let mut act = None;
+        let resp = ui.interact(
+            rr.intersect(list),
+            ui.scope_id().with(("hit", k)),
+            Sense::click(),
+        );
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &h.name));
+        if (resp.contains_pointer() && live) || resp.secondary_clicked() {
+            self.cursor = k;
+        }
+        if resp.clicked() {
+            let folder = ui.input(|i| i.modifiers.command);
+            act = Some(if folder { Do::Locate } else { Do::Open });
+        }
+        resp.context_menu(|ui| {
+            look::compact_menu(ui);
+            for (what, icon, text, keys) in MENU.into_iter().filter(|m| m.0.fits(h)) {
+                if look::menu_item(ui, icon, text, keys) {
+                    act = Some(what);
+                }
+            }
+        });
+        // The button that shows where it is, on the row that is picked out.
+        let place =
+            Rect::from_center_size(pos2(rr.right() - 24.0, rr.center().y), vec2(32.0, 32.0));
+        let picked = self.cursor == k;
+        let locate = picked && Do::Locate.fits(h);
+        let mut lit = false;
+        if locate {
+            let b = ui
+                .interact(
+                    place.intersect(list),
+                    ui.scope_id().with(("place", k)),
+                    Sense::click(),
+                )
+                .on_hover_text("Open file location (Ctrl+Enter)");
+            b.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, "Open file location")
+            });
+            lit = b.hovered();
+            if b.clicked() {
+                act = Some(Do::Locate);
+            }
+        }
+        let p = ui.painter().with_clip_rect(rr.intersect(list));
+        if picked {
+            p.rect_filled(
+                rr,
+                6.0,
+                if c.dark {
+                    Color32::from_white_alpha(28)
+                } else {
+                    Color32::from_black_alpha(18)
+                },
+            );
+        }
+        if let Some(t) = match &h.app {
+            Some(id) => self
+                .icons
+                .get(&format!("{}{id}", apps::FOLDER), "exe", false),
+            None => self.icons.get(&h.path, &h.ext, h.dir),
+        } {
+            let side = 24.0;
+            let at =
+                Rect::from_center_size(pos2(rr.left() + 24.0, rr.center().y), vec2(side, side));
+            p.image(
+                t.id(),
+                at,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        let mut end = rr.right() - 12.0;
+        if locate {
+            end = place.left() - 8.0;
+            if lit {
+                p.rect_filled(place, 8.0, c.edge);
+            }
+            let line = egui::Stroke::new(1.5, if lit { c.strong } else { c.soft });
+            let mid = place.center();
+            let outline = [
+                (-8.0, 6.0),
+                (-8.0, -6.0),
+                (-2.5, -6.0),
+                (-0.5, -3.5),
+                (8.0, -3.5),
+                (8.0, 6.0),
+            ];
+            let points = outline.map(|(x, y)| mid + vec2(x, y)).to_vec();
+            p.add(egui::Shape::closed_line(points, line));
+        }
+        let x = rr.left() + 48.0;
+        let mut job = egui::text::LayoutJob::default();
+        let mut at = 0;
+        let mut add = |t: &str, bold: bool| {
+            let f = if bold {
+                FontId::new(pal().size, FontFamily::Name("heavy".into()))
+            } else {
+                body(&pal(), 0.0)
+            };
+            job.append(t, 0.0, egui::TextFormat::simple(f, c.strong));
+        };
+        for (a, b) in look::highlight(&h.name, marks) {
+            add(&h.name[at..a], false);
+            add(&h.name[a..b], true);
+            at = b;
+        }
+        add(&h.name[at..], false);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(end - x);
+        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+        p.galley(pos2(x, rr.top() + 4.0), g, c.strong);
+        let mut job = egui::text::LayoutJob::single_section(
+            h.folder.clone(),
+            egui::TextFormat::simple(body(&pal(), -2.0), c.soft),
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(end - x);
+        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+        p.galley(pos2(x, rr.top() + 24.0), g, c.soft);
+        act
+    }
+}
+
+/// The line below the results; true when all of them were asked for.
+fn foot(ui: &mut egui::Ui, full: Rect, y: f32, total: usize, c: &Colours) -> bool {
+    let note = match total {
+        0 => "Nothing found".to_string(),
+        t => format!("{} found", shell::thousands(t as u64)),
+    };
+    let f = body(&pal(), -2.0);
+    ui.painter().text(
+        pos2(full.left() + 20.0, y),
+        Align2::LEFT_CENTER,
+        note,
+        f.clone(),
+        c.soft,
+    );
+    let keys = "Enter open    Ctrl+Enter show in folder    Alt+Enter all results";
+    let where_ = ui.painter().text(
+        pos2(full.right() - 20.0, y),
+        Align2::RIGHT_CENTER,
+        keys,
+        f,
+        c.soft,
+    );
+    ui.interact(where_, ui.scope_id().with("more"), Sense::click())
+        .clicked()
+}
+
 pub struct Popup {
     job: Arc<Job>,
     state: Mutex<State>,
@@ -321,16 +519,7 @@ impl Popup {
         };
         let alpha = (alpha * 255.0) as u8;
         let rgb = if dark { [28, 28, 32] } else { [250, 250, 252] };
-        let edge = if dark {
-            Color32::from_white_alpha(40)
-        } else {
-            Color32::from_black_alpha(30)
-        };
-        let (strong, soft) = if dark {
-            (Color32::WHITE, Color32::from_gray(190))
-        } else {
-            (Color32::from_gray(15), Color32::from_gray(55))
-        };
+        let c = Colours::new(dark);
         // The glass has the colour itself: when the window grows, Windows shows the new part before it is drawn.
         if s.glass == Some(true) && s.tint != Some((rgb, alpha)) {
             s.tint = acrylic(hwnd, rgb, alpha).then_some((rgb, alpha));
@@ -343,24 +532,28 @@ impl Popup {
             let back = Color32::from_rgba_unmultiplied(r, g, b, alpha);
             ui.painter().rect_filled(full, 8.0, back);
         }
-        ui.painter()
-            .rect_stroke(full.shrink(0.5), 8.0, (1.0, edge), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            full.shrink(0.5),
+            8.0,
+            (1.0, c.edge),
+            egui::StrokeKind::Inside,
+        );
 
         let head = Rect::from_min_size(full.min, vec2(full.width(), HEAD));
         let lens = pos2(head.left() + 28.0, head.center().y - 2.0);
-        ui.painter().circle_stroke(lens, 7.5, (2.0, soft));
+        ui.painter().circle_stroke(lens, 7.5, (2.0, c.soft));
         ui.painter().line_segment(
             [lens + vec2(5.5, 5.5), lens + vec2(11.0, 11.0)],
-            (2.5, soft),
+            (2.5, c.soft),
         );
         let field = Rect::from_min_max(head.min + vec2(52.0, 14.0), head.max - vec2(16.0, 14.0));
         let font = body(&pal(), 8.0);
         let hint = egui::RichText::new("Search files and folders")
             .font(font.clone())
-            .color(soft);
+            .color(c.soft);
         let edit = egui::TextEdit::singleline(&mut s.text)
             .font(font)
-            .text_color(strong)
+            .text_color(c.strong)
             .frame(egui::Frame::NONE)
             .hint_text(hint)
             .margin(egui::Margin::ZERO);
@@ -376,7 +569,7 @@ impl Popup {
         let mut act: Option<(usize, Do)> = None;
         if n > 0 {
             ui.painter()
-                .hline(full.x_range().shrink(12.0), head.bottom(), (1.0, edge));
+                .hline(full.x_range().shrink(12.0), head.bottom(), (1.0, c.edge));
         }
         let moved = ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
         let list = Rect::from_min_size(
@@ -406,148 +599,19 @@ impl Popup {
                 ),
                 vec2(full.width() - if over { 24.0 } else { 16.0 }, ROW),
             );
-            let resp = ui.interact(
-                rr.intersect(list),
-                ui.scope_id().with(("hit", k)),
-                Sense::click(),
-            );
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &h.name));
-            if (resp.contains_pointer() && moved && !menu) || resp.secondary_clicked() {
-                s.cursor = k;
-            }
-            if resp.clicked() {
-                let folder = ctx.input(|i| i.modifiers.command);
-                act = Some((k, if folder { Do::Locate } else { Do::Open }));
-            }
-            resp.context_menu(|ui| {
-                look::compact_menu(ui);
-                for (what, icon, text, keys) in MENU.into_iter().filter(|m| m.0.fits(h)) {
-                    if look::menu_item(ui, icon, text, keys) {
-                        act = Some((k, what));
-                    }
-                }
-            });
-            // The button that shows where it is, on the row that is picked out.
-            let place =
-                Rect::from_center_size(pos2(rr.right() - 24.0, rr.center().y), vec2(32.0, 32.0));
-            let picked = s.cursor == k;
-            let locate = picked && Do::Locate.fits(h);
-            let mut lit = false;
-            if locate {
-                let b = ui
-                    .interact(
-                        place.intersect(list),
-                        ui.scope_id().with(("place", k)),
-                        Sense::click(),
-                    )
-                    .on_hover_text("Open file location (Ctrl+Enter)");
-                b.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, "Open file location")
-                });
-                lit = b.hovered();
-                if b.clicked() {
-                    act = Some((k, Do::Locate));
-                }
-            }
-            let p = ui.painter().with_clip_rect(rr.intersect(list));
-            if picked {
-                p.rect_filled(
-                    rr,
-                    6.0,
-                    if dark {
-                        Color32::from_white_alpha(28)
-                    } else {
-                        Color32::from_black_alpha(18)
-                    },
-                );
-            }
-            if let Some(t) = match &h.app {
-                Some(id) => s.icons.get(&format!("{}{id}", apps::FOLDER), "exe", false),
-                None => s.icons.get(&h.path, &h.ext, h.dir),
-            } {
-                let side = 24.0;
-                let at =
-                    Rect::from_center_size(pos2(rr.left() + 24.0, rr.center().y), vec2(side, side));
-                p.image(
-                    t.id(),
-                    at,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-            }
-            let mut end = rr.right() - 12.0;
-            if locate {
-                end = place.left() - 8.0;
-                if lit {
-                    p.rect_filled(place, 8.0, edge);
-                }
-                let line = egui::Stroke::new(1.5, if lit { strong } else { soft });
-                let c = place.center();
-                let outline = [
-                    (-8.0, 6.0),
-                    (-8.0, -6.0),
-                    (-2.5, -6.0),
-                    (-0.5, -3.5),
-                    (8.0, -3.5),
-                    (8.0, 6.0),
-                ];
-                let points = outline.map(|(x, y)| c + vec2(x, y)).to_vec();
-                p.add(egui::Shape::closed_line(points, line));
-            }
-            let x = rr.left() + 48.0;
-            let mut job = egui::text::LayoutJob::default();
-            let mut at = 0;
-            let mut add = |t: &str, bold: bool| {
-                let f = if bold {
-                    FontId::new(pal().size, FontFamily::Name("heavy".into()))
-                } else {
-                    body(&pal(), 0.0)
-                };
-                job.append(t, 0.0, egui::TextFormat::simple(f, strong));
+            let there = Row {
+                k,
+                rr,
+                list,
+                live: moved && !menu,
             };
-            for (a, b) in look::highlight(&h.name, &answer.marks) {
-                add(&h.name[at..a], false);
-                add(&h.name[a..b], true);
-                at = b;
+            if let Some(what) = s.row(ui, h, &answer.marks, there, &c) {
+                act = Some((k, what));
             }
-            add(&h.name[at..], false);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(end - x);
-            let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-            p.galley(pos2(x, rr.top() + 4.0), g, strong);
-            let mut job = egui::text::LayoutJob::single_section(
-                h.folder.clone(),
-                egui::TextFormat::simple(body(&pal(), -2.0), soft),
-            );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(end - x);
-            let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-            p.galley(pos2(x, rr.top() + 24.0), g, soft);
         }
         let mut more = false;
         if shown {
-            let y = list.bottom() + 14.0;
-            let note = match answer.total {
-                0 => "Nothing found".to_string(),
-                t => format!("{} found", shell::thousands(t as u64)),
-            };
-            let f = body(&pal(), -2.0);
-            ui.painter().text(
-                pos2(full.left() + 20.0, y),
-                Align2::LEFT_CENTER,
-                note,
-                f.clone(),
-                soft,
-            );
-            let keys = "Enter open    Ctrl+Enter show in folder    Alt+Enter all results";
-            let where_ = ui.painter().text(
-                pos2(full.right() - 20.0, y),
-                Align2::RIGHT_CENTER,
-                keys,
-                f,
-                soft,
-            );
-            more = ui
-                .interact(where_, ui.scope_id().with("more"), Sense::click())
-                .clicked();
+            more = foot(ui, full, list.bottom() + 14.0, answer.total, &c);
         }
         if open && n > 0 {
             act = Some((s.cursor, Do::Open));

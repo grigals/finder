@@ -50,6 +50,25 @@ pub fn menu_strip(ui: &mut egui::Ui, items: &[(&str, &str)]) -> Option<usize> {
     hit
 }
 
+/// Writes a picture of a window. An `opaque` one loses what shines through.
+pub fn save_png(file: &std::path::Path, img: &egui::ColorImage, opaque: bool) {
+    let Ok(f) = std::fs::File::create(file) else {
+        return;
+    };
+    let [w, h] = img.resolution();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), w as u32, h as u32);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    let px: Vec<u8> = img
+        .pixels()
+        .iter()
+        .flat_map(|p| [p.r(), p.g(), p.b(), if opaque { 255 } else { p.a() }])
+        .collect();
+    if let Ok(mut w) = e.write_header() {
+        let _ = w.write_image_data(&px);
+    }
+}
+
 pub fn new_window() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).arg("--new").spawn();
@@ -66,7 +85,10 @@ pub fn opacity(usual: f32, clear: u8) -> f32 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a scroll bar is a place, a range and what is held"
+)]
 pub fn bar(
     ui: &mut egui::Ui,
     id: &str,
