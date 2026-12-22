@@ -174,6 +174,24 @@ impl Index {
         let i = i as usize;
         &self.names[self.noff[i] as usize..self.noff[i + 1] as usize - 1]
     }
+    /// Name order; the same names go by the folders they are in, from the drive down. Ids alone don't settle that:
+    /// folders are read on several threads, so the ids of equal names differ from one scan to the next.
+    pub fn by_name_then_folder(&self, a: u32, b: u32) -> std::cmp::Ordering {
+        let folders = |i: u32| {
+            let mut v = vec![];
+            let mut c = self.parent[i as usize];
+            while c != NONE && v.len() < 1024 {
+                v.push(c);
+                c = self.parent[c as usize];
+            }
+            v
+        };
+        self.fold(a).cmp(self.fold(b)).then_with(|| {
+            let (x, y) = (folders(a), folders(b));
+            let names = |v: &[u32]| v.iter().rev().map(|&c| self.fold(c)).collect::<Vec<_>>();
+            names(&x).cmp(&names(&y)).then(a.cmp(&b))
+        })
+    }
     /// The stored name (for a root: its full path).
     pub fn raw_name(&self, i: u32) -> &str {
         std::str::from_utf8(self.name_bytes(i)).unwrap_or("\u{FFFD}")
