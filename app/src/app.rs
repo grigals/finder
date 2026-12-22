@@ -169,6 +169,16 @@ pub struct App {
     shot_done: Arc<AtomicBool>,
 }
 
+const CTRL: Modifiers = Modifiers::COMMAND;
+const SHIFT: Modifiers = Modifiers::SHIFT;
+const ALT: Modifiers = Modifiers::ALT;
+const PLAIN: Modifiers = Modifiers::NONE;
+
+/// Whether a shortcut was pressed; nothing else sees it then.
+fn hit(ctx: &egui::Context, m: Modifiers, k: Key) -> bool {
+    ctx.input_mut(|i| i.consume_key(m, k))
+}
+
 impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
@@ -452,15 +462,6 @@ impl App {
                 .collect::<Vec<_>>()
                 .join("\r\n")
         };
-        let parent = |p: &str| {
-            p.rsplit_once('\\').map_or(String::new(), |x| {
-                if x.0.ends_with(':') {
-                    format!("{}\\", x.0)
-                } else {
-                    x.0.to_string()
-                }
-            })
-        };
         match a {
             Act::Open => {
                 self.remember();
@@ -474,20 +475,15 @@ impl App {
                 if i.1 {
                     shell::explore(&i.0)
                 } else {
-                    shell::explore(&parent(&i.0))
+                    shell::explore(&shell::folder_of(&i.0))
                 }
             }),
             Act::Admin => items.iter().for_each(|i| shell::run_as_admin(&i.0)),
             Act::Copy => shell::copy_files(&paths(), false),
             Act::Cut => shell::copy_files(&paths(), true),
             Act::CopyPath => shell::copy_text(&lines(&|p| p.to_string())),
-            Act::CopyName => shell::copy_text(&lines(&|p| {
-                p.rsplit('\\')
-                    .find(|x| !x.is_empty())
-                    .unwrap_or(p)
-                    .to_string()
-            })),
-            Act::CopyFolder => shell::copy_text(&lines(&parent)),
+            Act::CopyName => shell::copy_text(&lines(&|p| shell::file_name(p).to_string())),
+            Act::CopyFolder => shell::copy_text(&lines(&shell::folder_of)),
             Act::Rename => {
                 let path = items[0].0.clone();
                 let name = path.rsplit('\\').next().unwrap_or("").to_string();
@@ -599,42 +595,13 @@ impl App {
             return;
         }
         let list = self.list_focus;
-        let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
-        const CTRL: Modifiers = Modifiers::COMMAND;
-        const SHIFT: Modifiers = Modifiers::SHIFT;
-        const ALT: Modifiers = Modifiers::ALT;
-        const PLAIN: Modifiers = Modifiers::NONE;
+        let hit = |m, k| hit(ctx, m, k);
         if hit(PLAIN, Key::F10) {
             self.open_menu = true;
         }
         // More specific shortcuts first: a plain key also accepts extra Shift.
         if list {
-            if hit(CTRL | SHIFT, Key::C) {
-                self.act(Act::CopyPath);
-            } else {
-                let (copy, cut) = ctx.input(|i| {
-                    (
-                        i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
-                        i.events.iter().any(|e| matches!(e, egui::Event::Cut)),
-                    )
-                });
-                if copy {
-                    self.act(Act::Copy);
-                }
-                if cut {
-                    self.act(Act::Cut);
-                }
-            }
-            if hit(SHIFT, Key::Delete) {
-                self.act(Act::DeleteForever);
-            } else if hit(PLAIN, Key::Delete) {
-                self.act(Act::Delete);
-            }
-            if hit(CTRL | SHIFT, Key::A) {
-                self.select_others();
-            } else if hit(CTRL, Key::A) {
-                self.select_all();
-            }
+            self.list_keys(ctx);
         }
         if hit(PLAIN, Key::F2) {
             self.act(Act::Rename);
@@ -764,39 +731,76 @@ impl App {
         if hit(CTRL, Key::Num0) {
             self.s.zoom = 1.0;
         }
-        // Moving through the list works from the search box too.
+        self.move_keys(ctx, list);
+    }
+
+    /// Shortcuts for the selected rows, while the list has the keyboard.
+    fn list_keys(&mut self, ctx: &egui::Context) {
+        let hit = |m, k| hit(ctx, m, k);
+        if hit(CTRL | SHIFT, Key::C) {
+            self.act(Act::CopyPath);
+        } else {
+            let (copy, cut) = ctx.input(|i| {
+                (
+                    i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
+                    i.events.iter().any(|e| matches!(e, egui::Event::Cut)),
+                )
+            });
+            if copy {
+                self.act(Act::Copy);
+            }
+            if cut {
+                self.act(Act::Cut);
+            }
+        }
+        if hit(SHIFT, Key::Delete) {
+            self.act(Act::DeleteForever);
+        } else if hit(PLAIN, Key::Delete) {
+            self.act(Act::Delete);
+        }
+        if hit(CTRL | SHIFT, Key::A) {
+            self.select_others();
+        } else if hit(CTRL, Key::A) {
+            self.select_all();
+        }
+    }
+
+    /// Moving through the list works from the search box too.
+    fn move_keys(&mut self, ctx: &egui::Context, list: bool) {
+        let hit = |m, k| hit(ctx, m, k);
         let n = self.count();
-        if n > 0 {
-            let mut moves: Vec<(Key, isize)> = vec![
-                (Key::ArrowDown, 1),
-                (Key::ArrowUp, -1),
-                (Key::PageDown, 20),
-                (Key::PageUp, -20),
-            ];
-            if list {
-                moves.push((Key::Home, isize::MIN / 2));
-                moves.push((Key::End, isize::MAX / 2));
-            }
-            for (k, d) in moves {
-                let m = if hit(SHIFT, k) {
-                    SHIFT
-                } else if hit(PLAIN, k) {
-                    PLAIN
-                } else {
-                    continue;
-                };
-                let from = if !self.sel.is_empty() {
-                    self.cursor as isize
-                } else if d > 0 {
-                    -1
-                } else {
-                    0
-                };
-                let to = from.saturating_add(d).clamp(0, n as isize - 1) as usize;
-                self.select_row(to, m);
-                self.reveal = true;
-                self.list_focus = true;
-            }
+        if n == 0 {
+            return;
+        }
+        let mut moves: Vec<(Key, isize)> = vec![
+            (Key::ArrowDown, 1),
+            (Key::ArrowUp, -1),
+            (Key::PageDown, 20),
+            (Key::PageUp, -20),
+        ];
+        if list {
+            moves.push((Key::Home, isize::MIN / 2));
+            moves.push((Key::End, isize::MAX / 2));
+        }
+        for (k, d) in moves {
+            let m = if hit(SHIFT, k) {
+                SHIFT
+            } else if hit(PLAIN, k) {
+                PLAIN
+            } else {
+                continue;
+            };
+            let from = if !self.sel.is_empty() {
+                self.cursor as isize
+            } else if d > 0 {
+                -1
+            } else {
+                0
+            };
+            let to = from.saturating_add(d).clamp(0, n as isize - 1) as usize;
+            self.select_row(to, m);
+            self.reveal = true;
+            self.list_focus = true;
         }
     }
 
@@ -1093,23 +1097,7 @@ impl App {
                     if let Some(d) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
                         let _ = std::fs::create_dir_all(d);
                     }
-                    if let Ok(f) = std::fs::File::create(&file) {
-                        let mut e = png::Encoder::new(
-                            std::io::BufWriter::new(f),
-                            img.resolution()[0] as u32,
-                            img.resolution()[1] as u32,
-                        );
-                        e.set_color(png::ColorType::Rgba);
-                        e.set_depth(png::BitDepth::Eight);
-                        let px: Vec<u8> = img
-                            .pixels()
-                            .iter()
-                            .flat_map(|p| [p.r(), p.g(), p.b(), 255])
-                            .collect();
-                        if let Ok(mut w) = e.write_header() {
-                            let _ = w.write_image_data(&px);
-                        }
-                    }
+                    ui::save_png(&file, &img, true);
                     done.store(true, SeqCst);
                 }),
             ));

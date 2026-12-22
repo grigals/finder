@@ -95,11 +95,7 @@ impl Preview {
             ui.centered_and_justified(|ui| ui.weak("Select one file to see it here"));
             return;
         };
-        let name = i
-            .path
-            .rsplit('\\')
-            .find(|p| !p.is_empty())
-            .unwrap_or(&i.path);
+        let name = shell::file_name(&i.path);
         ui.add(egui::Label::new(egui::RichText::new(name).strong()).wrap());
         let size = if i.dir {
             "Folder".to_string()

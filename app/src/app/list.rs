@@ -336,7 +336,6 @@ impl App {
         let size = self.s.text_size as f32;
         let row_h = size + if self.s.compact { 10.0 } else { 20.0 };
         let p = pal();
-        let line = p.line;
         let look = Look {
             font: body(&p, size - p.size),
             bold: bold(&p, size - p.size),
@@ -363,13 +362,185 @@ impl App {
         let fit = (body.height() / row_h).max(1.0) as f64;
         let max_top = (n as f64 - fit.floor()).max(0.0);
 
-        // ---- column headings ----
         let head = Rect::from_min_size(full.min, vec2(full.width(), HEAD));
+        self.headings(ui, head, &cols, &look);
+
+        // ---- scrolling and clicking ----
+        let resp = ui.interact(body, ui.scope_id().with("rows"), Sense::click_and_drag());
+        if resp.contains_pointer() && !ui.ctx().any_popup_open() && self.dialog.is_none() {
+            let (d, m, z) = ui.input(|i| (i.smooth_scroll_delta(), i.modifiers, i.zoom_delta()));
+            if m.command {
+                self.s.zoom =
+                    (self.s.zoom * z).clamp(SIZE_LEAST as f32 / 100.0, SIZE_MOST as f32 / 100.0);
+            } else {
+                self.top -= (d.y / row_h) as f64;
+                self.left -= d.x;
+            }
+        }
+        if self.reveal {
+            self.reveal = false;
+            let c = self.cursor as f64;
+            if c < self.top {
+                self.top = c;
+            } else if c + 1.0 > self.top + fit {
+                self.top = c + 1.0 - fit;
+            }
+        }
+        self.top = self.top.clamp(0.0, max_top);
+        let top = self.top;
+        let row_at = |p: Pos2| -> Option<usize> {
+            let r = (top + ((p.y - body.top()) / row_h) as f64).floor();
+            (r >= 0.0 && (r as usize) < n).then_some(r as usize)
+        };
+        let mods = ui.input(|i| i.modifiers);
+        let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
+        let hit = pointer.and_then(row_at);
+        let open = if self.path_cell(pointer, body, &cols) {
+            Act::OpenFolder
+        } else {
+            Act::Open
+        };
+        let mut act = None;
+        if resp.clicked() || resp.secondary_clicked() {
+            self.list_focus = true;
+            match hit {
+                Some(r) => {
+                    let id = self.res.as_ref().map(|x| x.ids[r]);
+                    if resp.secondary_clicked() && id.is_some_and(|i| self.sel.contains(&i)) {
+                        self.cursor = r;
+                    } else {
+                        self.select_row(
+                            r,
+                            if resp.secondary_clicked() {
+                                Modifiers::NONE
+                            } else {
+                                mods
+                            },
+                        );
+                    }
+                    if resp.clicked() && self.s.single_click && mods.is_none() {
+                        act = Some(open);
+                    }
+                }
+                None => {
+                    self.sel.clear();
+                    self.sel_bytes = None;
+                }
+            }
+        }
+        if resp.drag_started_by(egui::PointerButton::Primary)
+            && let Some(r) = ui.input(|i| i.pointer.press_origin()).and_then(row_at)
+        {
+            self.list_focus = true;
+            if self
+                .res
+                .as_ref()
+                .is_some_and(|x| !self.sel.contains(&x.ids[r]))
+            {
+                self.select_row(r, Modifiers::NONE);
+            } else {
+                self.cursor = r;
+            }
+            self.drag_files = true;
+        }
+        if resp.double_clicked() && !self.s.single_click && hit.is_some() {
+            act = Some(open);
+        }
+        resp.context_menu(|ui| act = self.row_menu(ui).or(act));
+        if let Some(a) = act {
+            self.act(a);
+        }
+
+        // ---- rows ----
+        let first = self.top.floor() as usize;
+        let shift = (self.top - first as f64) as f32 * row_h;
+        let hover = if ui.ctx().any_popup_open() {
+            None
+        } else {
+            resp.hover_pos().and_then(row_at)
+        };
+        let bp = ui.painter().with_clip_rect(body);
+        let pointer_at = resp.hover_pos().filter(|_| hover.is_some());
+        let mut cut_off = None;
+        let engine = self.e.clone();
+        let ix = engine.index.read();
+        if let Some(r) = self.res.clone().filter(|r| r.epoch == ix.epoch) {
+            for row in first..n.min(first + fit as usize + 2) {
+                let id = r.ids[row];
+                let y = body.top() + (row - first) as f32 * row_h - shift;
+                let rr = Rect::from_min_size(pos2(body.left(), y), vec2(body.width(), row_h));
+                let chosen = self.sel.contains(&id);
+                let inset = rr.shrink2(vec2(4.0, 1.0));
+                if chosen {
+                    bp.rect_filled(inset, 8.0, p.soft());
+                } else if hover == Some(row) {
+                    bp.rect_filled(inset, 8.0, p.card_hover);
+                } else if self.s.stripes && row % 2 == 1 {
+                    bp.rect_filled(inset, 8.0, shade(ui, 5));
+                }
+                if chosen && row == self.cursor && self.list_focus {
+                    let edge = alpha(p.accent, 150);
+                    bp.rect_stroke(inset, 9.0, (1.0, edge), egui::StrokeKind::Inside);
+                }
+                let over = pointer_at.filter(|_| hover == Some(row));
+                cut_off = cut_off.or(self.row(&bp, &ix, id, rr, &cols, &r.marks, &look, over));
+            }
+        }
+        let loading = ix.alive == 0;
+        drop(ix);
+        if let Some(t) = cut_off {
+            resp.on_hover_text_at_pointer(t);
+        }
+        if n == 0 {
+            self.nothing_shown(ui, body, loading, look.weak);
+        }
+
+        // ---- scroll bars ----
+        let vb = Rect::from_min_max(
+            pos2(body.right(), head.bottom()),
+            pos2(full.right(), body.bottom()),
+        );
+        let mut t = self.top;
+        bar(
+            ui,
+            "v",
+            vb,
+            true,
+            &mut t,
+            fit,
+            n as f64,
+            &mut self.drag_from,
+        );
+        self.top = t.clamp(0.0, max_top);
+        if hbar {
+            let hb = Rect::from_min_max(
+                pos2(full.left(), body.bottom()),
+                pos2(body.right(), full.bottom()),
+            );
+            let mut l = self.left as f64;
+            bar(
+                ui,
+                "h",
+                hb,
+                false,
+                &mut l,
+                body.width() as f64,
+                total as f64,
+                &mut self.drag_from,
+            );
+            self.left = l as f32;
+        }
+    }
+
+    /// The column headings: a click sorts, a drag at the edge resizes.
+    fn headings(&mut self, ui: &mut egui::Ui, head: Rect, cols: &[usize], look: &Look) {
+        let p = pal();
+        let line = p.line;
         ui.painter()
             .hline(head.x_range(), head.bottom() - 0.5, (1.0, line));
         let hp = ui.painter().with_clip_rect(head);
-        let mut x = full.left() - self.left;
-        for &k in &cols {
+        let mut x = head.left() - self.left;
+        for &k in cols {
             let (w, key) = (self.widths[k], self.s.columns[k].key);
             let cell = Rect::from_min_size(pos2(x, head.top()), vec2(w, HEAD));
             x += w;
@@ -461,247 +632,91 @@ impl App {
                     .map_or(150.0, |c| c.width);
             }
         }
+    }
 
-        // ---- scrolling and clicking ----
-        let resp = ui.interact(body, ui.scope_id().with("rows"), Sense::click_and_drag());
-        if resp.contains_pointer() && !ui.ctx().any_popup_open() && self.dialog.is_none() {
-            let (d, m, z) = ui.input(|i| (i.smooth_scroll_delta(), i.modifiers, i.zoom_delta()));
-            if m.command {
-                self.s.zoom =
-                    (self.s.zoom * z).clamp(SIZE_LEAST as f32 / 100.0, SIZE_MOST as f32 / 100.0);
-            } else {
-                self.top -= (d.y / row_h) as f64;
-                self.left -= d.x;
-            }
-        }
-        if self.reveal {
-            self.reveal = false;
-            let c = self.cursor as f64;
-            if c < self.top {
-                self.top = c;
-            } else if c + 1.0 > self.top + fit {
-                self.top = c + 1.0 - fit;
-            }
-        }
-        self.top = self.top.clamp(0.0, max_top);
-        let top = self.top;
-        let row_at = |p: Pos2| -> Option<usize> {
-            let r = (top + ((p.y - body.top()) / row_h) as f64).floor();
-            (r >= 0.0 && (r as usize) < n).then_some(r as usize)
-        };
-        let mods = ui.input(|i| i.modifiers);
-        let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
-        let hit = pointer.and_then(row_at);
-        let open = if self.path_cell(pointer, body, &cols) {
-            Act::OpenFolder
-        } else {
-            Act::Open
-        };
+    /// The right-click menu of the selected rows.
+    fn row_menu(&mut self, ui: &mut egui::Ui) -> Option<Act> {
         let mut act = None;
-        if resp.clicked() || resp.secondary_clicked() {
-            self.list_focus = true;
-            match hit {
-                Some(r) => {
-                    let id = self.res.as_ref().map(|x| x.ids[r]);
-                    if resp.secondary_clicked() && id.is_some_and(|i| self.sel.contains(&i)) {
-                        self.cursor = r;
-                    } else {
-                        self.select_row(
-                            r,
-                            if resp.secondary_clicked() {
-                                Modifiers::NONE
-                            } else {
-                                mods
-                            },
-                        );
-                    }
-                    if resp.clicked() && self.s.single_click && mods.is_none() {
-                        act = Some(open);
-                    }
-                }
-                None => {
-                    self.sel.clear();
-                    self.sel_bytes = None;
-                }
-            }
+        if self.sel.is_empty() {
+            ui.weak("Nothing selected");
+            return None;
         }
-        if resp.drag_started_by(egui::PointerButton::Primary)
-            && let Some(r) = ui.input(|i| i.pointer.press_origin()).and_then(row_at)
-        {
-            self.list_focus = true;
-            if self
-                .res
-                .as_ref()
-                .is_some_and(|x| !self.sel.contains(&x.ids[r]))
-            {
-                self.select_row(r, Modifiers::NONE);
-            } else {
-                self.cursor = r;
-            }
-            self.drag_files = true;
+        compact_menu(ui);
+        let strip = [
+            (Act::Cut, symbol::CUT, "Cut (Ctrl+X)"),
+            (Act::Copy, symbol::COPIES, "Copy (Ctrl+C)"),
+            (Act::Rename, symbol::RENAME, "Rename (F2)"),
+            (Act::Delete, symbol::BIN, "Delete (Del)"),
+        ];
+        let tips: Vec<(&str, &str)> = strip.iter().map(|s| (s.1, s.2)).collect();
+        if let Some(k) = menu_strip(ui, &tips) {
+            act = Some(strip[k].0);
         }
-        if resp.double_clicked() && !self.s.single_click && hit.is_some() {
-            act = Some(open);
-        }
-        resp.context_menu(|ui| {
-            if self.sel.is_empty() {
-                ui.weak("Nothing selected");
-                return;
-            }
-            compact_menu(ui);
-            let strip = [
-                (Act::Cut, symbol::CUT, "Cut (Ctrl+X)"),
-                (Act::Copy, symbol::COPIES, "Copy (Ctrl+C)"),
-                (Act::Rename, symbol::RENAME, "Rename (F2)"),
-                (Act::Delete, symbol::BIN, "Delete (Del)"),
-            ];
-            let tips: Vec<(&str, &str)> = strip.iter().map(|s| (s.1, s.2)).collect();
-            if let Some(k) = menu_strip(ui, &tips) {
-                act = Some(strip[k].0);
-            }
-            let groups: [&[(Act, &str, &str, &str)]; 3] = [
-                &[
-                    (Act::Open, symbol::OPEN_FILE, "Open", "Enter"),
-                    (
-                        Act::OpenFolder,
-                        symbol::FOLDER_OPEN,
-                        "Open file location",
-                        "Ctrl+Enter",
-                    ),
-                    (Act::Explore, symbol::FOLDER, "Explore", ""),
-                    (Act::Admin, symbol::ADMIN, "Run as administrator", ""),
-                ],
-                &[
-                    (
-                        Act::CopyPath,
-                        symbol::LINK,
-                        "Copy full name",
-                        "Ctrl+Shift+C",
-                    ),
-                    (Act::CopyName, "", "Copy name", ""),
-                    (Act::CopyFolder, "", "Copy folder path", ""),
-                ],
-                &[(Act::DeleteForever, "", "Delete permanently", "Shift+Del")],
-            ];
-            for g in groups {
-                ui.separator();
-                for (a, icon, t, key) in g {
-                    if menu_item(ui, icon, t, key) {
-                        act = Some(*a);
-                    }
-                }
-            }
+        let groups: [&[(Act, &str, &str, &str)]; 3] = [
+            &[
+                (Act::Open, symbol::OPEN_FILE, "Open", "Enter"),
+                (
+                    Act::OpenFolder,
+                    symbol::FOLDER_OPEN,
+                    "Open file location",
+                    "Ctrl+Enter",
+                ),
+                (Act::Explore, symbol::FOLDER, "Explore", ""),
+                (Act::Admin, symbol::ADMIN, "Run as administrator", ""),
+            ],
+            &[
+                (
+                    Act::CopyPath,
+                    symbol::LINK,
+                    "Copy full name",
+                    "Ctrl+Shift+C",
+                ),
+                (Act::CopyName, "", "Copy name", ""),
+                (Act::CopyFolder, "", "Copy folder path", ""),
+            ],
+            &[(Act::DeleteForever, "", "Delete permanently", "Shift+Del")],
+        ];
+        for g in groups {
             ui.separator();
-            if menu_item(ui, "", "Select all", "Ctrl+A") {
-                self.select_all();
+            for (a, icon, t, key) in g {
+                if menu_item(ui, icon, t, key) {
+                    act = Some(*a);
+                }
             }
-            if menu_item(ui, "", "Invert selection", "Ctrl+Shift+A") {
-                self.select_others();
-            }
-            ui.separator();
-            if menu_item(ui, symbol::PROPERTIES, "Properties", "Alt+Enter") {
-                act = Some(Act::Properties);
-            }
-        });
-        if let Some(a) = act {
-            self.act(a);
         }
+        ui.separator();
+        if menu_item(ui, "", "Select all", "Ctrl+A") {
+            self.select_all();
+        }
+        if menu_item(ui, "", "Invert selection", "Ctrl+Shift+A") {
+            self.select_others();
+        }
+        ui.separator();
+        if menu_item(ui, symbol::PROPERTIES, "Properties", "Alt+Enter") {
+            act = Some(Act::Properties);
+        }
+        act
+    }
 
-        // ---- rows ----
-        let first = self.top.floor() as usize;
-        let shift = (self.top - first as f64) as f32 * row_h;
-        let hover = if ui.ctx().any_popup_open() {
-            None
-        } else {
-            resp.hover_pos().and_then(row_at)
+    /// What stands in an empty list, and why it is empty.
+    fn nothing_shown(&mut self, ui: &mut egui::Ui, body: Rect, loading: bool, weak: Color32) {
+        let st = self.e.status.lock().clone();
+        let t = match (loading, st.indexing) {
+            (true, true) => format!("Reading file names from {}", st.drives),
+            (false, _) if self.res.as_ref().is_some_and(|r| r.text == self.text) => {
+                let area = Rect::from_min_max(body.min + vec2(0.0, 56.0), body.max);
+                self.nothing(ui, area);
+                "No files or folders match this search".into()
+            }
+            _ => String::new(),
         };
-        let bp = ui.painter().with_clip_rect(body);
-        let pointer_at = resp.hover_pos().filter(|_| hover.is_some());
-        let mut cut_off = None;
-        let engine = self.e.clone();
-        let ix = engine.index.read();
-        if let Some(r) = self.res.clone().filter(|r| r.epoch == ix.epoch) {
-            for row in first..n.min(first + fit as usize + 2) {
-                let id = r.ids[row];
-                let y = body.top() + (row - first) as f32 * row_h - shift;
-                let rr = Rect::from_min_size(pos2(body.left(), y), vec2(body.width(), row_h));
-                let chosen = self.sel.contains(&id);
-                let inset = rr.shrink2(vec2(4.0, 1.0));
-                if chosen {
-                    bp.rect_filled(inset, 8.0, p.soft());
-                } else if hover == Some(row) {
-                    bp.rect_filled(inset, 8.0, p.card_hover);
-                } else if self.s.stripes && row % 2 == 1 {
-                    bp.rect_filled(inset, 8.0, shade(ui, 5));
-                }
-                if chosen && row == self.cursor && self.list_focus {
-                    let edge = alpha(p.accent, 150);
-                    bp.rect_stroke(inset, 9.0, (1.0, edge), egui::StrokeKind::Inside);
-                }
-                let over = pointer_at.filter(|_| hover == Some(row));
-                cut_off = cut_off.or(self.row(&bp, &ix, id, rr, &cols, &r.marks, &look, over));
-            }
-        }
-        let loading = ix.alive == 0;
-        drop(ix);
-        if let Some(t) = cut_off {
-            resp.on_hover_text_at_pointer(t);
-        }
-        if n == 0 {
-            let st = self.e.status.lock().clone();
-            let t = match (loading, st.indexing) {
-                (true, true) => format!("Reading file names from {}", st.drives),
-                (false, _) if self.res.as_ref().is_some_and(|r| r.text == self.text) => {
-                    let area = Rect::from_min_max(body.min + vec2(0.0, 56.0), body.max);
-                    self.nothing(ui, area);
-                    "No files or folders match this search".into()
-                }
-                _ => String::new(),
-            };
-            bp.text(
-                pos2(body.center().x, body.top() + 40.0),
-                Align2::CENTER_CENTER,
-                t,
-                theme::body(&pal(), 0.0),
-                look.weak,
-            );
-        }
-
-        // ---- scroll bars ----
-        let vb = Rect::from_min_max(
-            pos2(body.right(), head.bottom()),
-            pos2(full.right(), body.bottom()),
+        ui.painter().with_clip_rect(body).text(
+            pos2(body.center().x, body.top() + 40.0),
+            Align2::CENTER_CENTER,
+            t,
+            theme::body(&pal(), 0.0),
+            weak,
         );
-        let mut t = self.top;
-        bar(
-            ui,
-            "v",
-            vb,
-            true,
-            &mut t,
-            fit,
-            n as f64,
-            &mut self.drag_from,
-        );
-        self.top = t.clamp(0.0, max_top);
-        if hbar {
-            let hb = Rect::from_min_max(
-                pos2(full.left(), body.bottom()),
-                pos2(body.right(), full.bottom()),
-            );
-            let mut l = self.left as f64;
-            bar(
-                ui,
-                "h",
-                hb,
-                false,
-                &mut l,
-                body.width() as f64,
-                total as f64,
-                &mut self.drag_from,
-            );
-            self.left = l as f32;
-        }
     }
 
     fn path_cell(&self, p: Option<Pos2>, body: Rect, cols: &[usize]) -> bool {
@@ -717,7 +732,10 @@ impl App {
         false
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "drawn from one place, for every row on show"
+    )]
     fn row(
         &mut self,
         bp: &egui::Painter,

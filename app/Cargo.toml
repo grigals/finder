@@ -13,7 +13,7 @@ default-run = "Finder"
 name = "Finder"
 path = "src/main.rs"
 
-# The same lints as PasteHistory, except a safety comment on every unsafe block, which comes later.
+# A safety comment on every unsafe block (clippy::undocumented_unsafe_blocks) comes later.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }

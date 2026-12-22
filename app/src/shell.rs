@@ -203,6 +203,20 @@ pub fn system_program(name: &str) -> Option<String> {
     windows_folder().map(|d| format!("{d}\\System32\\{name}"))
 }
 
+/// The last part of a path; a drive, `C:\`, keeps its colon.
+pub fn file_name(path: &str) -> &str {
+    path.rsplit('\\').find(|p| !p.is_empty()).unwrap_or(path)
+}
+
+/// The folder something is in, `C:\` for what is at the top of a drive.
+pub fn folder_of(path: &str) -> String {
+    match path.rsplit_once('\\') {
+        Some((d, _)) if d.ends_with(':') => format!("{d}\\"),
+        Some((d, _)) => d.to_string(),
+        None => String::new(),
+    }
+}
+
 /// Whether a path may be handed to the Windows shell. A damaged or foreign drive can hold names with
 /// characters the shell would read as wildcards or as the end of the path.
 pub fn safe_path(p: &str) -> bool {
@@ -739,6 +753,19 @@ mod tests {
                 .collect();
             LocalFree(a.cast());
             v
+        }
+    }
+
+    #[test]
+    fn paths_come_apart() {
+        for (path, name, folder) in [
+            (r"C:\a\b.txt", "b.txt", r"C:\a"),
+            (r"C:\b.txt", "b.txt", r"C:\"),
+            (r"C:\", "C:", r"C:\"),
+            (r"\\server\share\b", "b", r"\\server\share"),
+            ("C:", "C:", ""),
+        ] {
+            assert_eq!((file_name(path), &*folder_of(path)), (name, folder));
         }
     }
 
