@@ -711,26 +711,28 @@ fn best(
     // Some are dropped again below, as the same as an app.
     let keep = shown + 2 * apps.len();
     let marks = &q.marks;
-    // The smallest is the best; the position keeps name order among equals.
+    // The smallest is the best; equals stay in one order from search to search.
     let rank = |i: u32| score(ix, i, &typed, marks);
-    let mut top: Vec<(i64, usize, u32)> = ids
+    let order = |a: &(i64, u32), b: &(i64, u32)| {
+        a.0.cmp(&b.0).then_with(|| ix.by_name_then_folder(a.1, b.1))
+    };
+    let mut top: Vec<(i64, u32)> = ids
         .par_iter()
-        .enumerate()
-        .fold(Vec::new, |mut v: Vec<(i64, usize, u32)>, (k, &i)| {
-            v.push((rank(i), k, i));
+        .fold(Vec::new, |mut v: Vec<(i64, u32)>, &i| {
+            v.push((rank(i), i));
             if v.len() > 1000 + 2 * keep {
-                v.sort_unstable();
+                v.sort_unstable_by(order);
                 v.truncate(keep);
             }
             v
         })
         .reduce(Vec::new, |mut a, b| {
             a.extend(b);
-            a.sort_unstable();
+            a.sort_unstable_by(order);
             a.truncate(keep);
             a
         });
-    top.sort_unstable();
+    top.sort_unstable_by(order);
     top.truncate(keep);
     let mut hits: Vec<Hit> = apps
         .iter()
@@ -743,7 +745,7 @@ fn best(
             dir: false,
         })
         .collect();
-    let files = top.iter().map(|&(_, _, i)| Hit {
+    let files = top.iter().map(|&(_, i)| Hit {
         app: None,
         path: ix.full_path(i),
         name: if ix.name(i).is_empty() {
@@ -1090,6 +1092,34 @@ mod tests {
         }]);
         ALT_GR.store(false, SeqCst);
         assert_eq!(PENDING.lock().take().as_deref(), Some("report"));
+    }
+
+    #[test]
+    fn equal_names_keep_one_order() {
+        let folders = |order: [&str; 3]| {
+            let mut c = Chunk::default();
+            let dir = Meta {
+                attr: ATTR_DIR,
+                ..Default::default()
+            };
+            c.push("C:", NONE, 0, dir);
+            for (k, name) in order.into_iter().enumerate() {
+                c.push(name, 0, k as u32 + 1, dir);
+                c.push("note.txt", k as u32 + 1, NONE, Meta::default());
+            }
+            let a = best(
+                &Index::build(vec![c]),
+                &[],
+                "note".into(),
+                &mut Cache::default(),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            a.hits.into_iter().map(|h| h.folder).collect::<Vec<_>>()
+        };
+        let sorted = ["C:\\aa", "C:\\bb", "C:\\cc"];
+        assert_eq!(folders(["aa", "bb", "cc"]), sorted);
+        assert_eq!(folders(["cc", "aa", "bb"]), sorted);
     }
 
     #[test]
