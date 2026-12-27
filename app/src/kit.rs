@@ -676,8 +676,8 @@ impl Update {
     pub fn words(&self, app: &str, current: &str) -> (String, String) {
         let here = format!("{app} {current}");
         match self {
-            Update::Idle { last: None } => ("Not checked yet".into(), here),
-            Update::Idle { last: Some(t) } => (format!("Last checked {t}"), here),
+            Update::Idle { last: None } => (here, "Not checked yet".into()),
+            Update::Idle { last: Some(t) } => (here, format!("Last checked {t}")),
             Update::Checking => ("Checking\u{2026}".into(), String::new()),
             Update::Latest => ("You have the newest version".into(), here),
             Update::Available { version, .. } => (
@@ -752,6 +752,8 @@ pub fn update_card(
     let (title, line) = state.words(app, current);
     let (icon, colour) = state.medal();
     let size = if banner { 32.0 } else { 40.0 };
+    // On the page the title is as quiet as those of the rows below it; the banner has to stand out.
+    let font = if banner { bold(&p, 2.0) } else { body(&p, 0.0) };
     let mut act = None;
     ui.horizontal(|ui| {
         medal(ui, size, icon, colour);
@@ -761,10 +763,19 @@ pub fn update_card(
             Layout::top_down(Align::Min),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                if line.is_empty() {
-                    ui.add_space(size / 2.0 - 11.0);
+                // The words as a block beside the middle of the medal, whatever the text size.
+                let high = |font: egui::FontId| {
+                    ui.painter()
+                        .layout_no_wrap(String::new(), font, p.text)
+                        .size()
+                        .y
+                };
+                let mut block = high(font.clone());
+                if !line.is_empty() {
+                    block += 2.0 + high(body(&p, -2.0));
                 }
-                ui.label(egui::RichText::new(title).font(bold(&p, 2.0)).color(p.text));
+                ui.add_space(((size - block) / 2.0).max(0.0));
+                ui.label(egui::RichText::new(title).font(font).color(p.text));
                 if !line.is_empty() {
                     ui.label(
                         egui::RichText::new(line)
@@ -800,7 +811,12 @@ mod tests {
         let two = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(
             say(Update::Idle { last: None }),
-            two("Not checked yet", "Finder 0.6.0")
+            two("Finder 0.6.0", "Not checked yet")
+        );
+        let last = Some("22/12/2026 21:59".to_string());
+        assert_eq!(
+            say(Update::Idle { last }),
+            two("Finder 0.6.0", "Last checked 22/12/2026 21:59")
         );
         assert_eq!(say(Update::Checking), two("Checking\u{2026}", ""));
         assert_eq!(
