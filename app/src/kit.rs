@@ -654,9 +654,6 @@ pub enum Update {
     Installing {
         version: String,
     },
-    Ready {
-        version: String,
-    },
     Failed(String),
 }
 
@@ -664,7 +661,7 @@ pub enum Update {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UpdateAct {
     Check,
-    Download,
+    /// Downloads the update and installs it, in one go.
     Install,
     TryAgain,
     /// For a release that can't be installed from here.
@@ -691,10 +688,6 @@ impl Update {
                 format!("Installing {version}"),
                 format!("{app} closes and opens again by itself"),
             ),
-            Update::Ready { version } => (
-                format!("{version} is ready"),
-                format!("Or it installs when you close {app}"),
-            ),
             Update::Failed(e) => ("That didn't work".into(), e.clone()),
         }
     }
@@ -704,10 +697,9 @@ impl Update {
         let p = pal();
         match self {
             Update::Latest => (symbol::CHECK, p.ok),
-            Update::Available { .. }
-            | Update::Downloading { .. }
-            | Update::Installing { .. }
-            | Update::Ready { .. } => (symbol::DOWNLOAD, p.accent_text()),
+            Update::Available { .. } | Update::Downloading { .. } | Update::Installing { .. } => {
+                (symbol::DOWNLOAD, p.accent_text())
+            }
             Update::Failed(_) => (symbol::WARN, p.warn),
             Update::Idle { .. } | Update::Checking => (symbol::SYNC, p.dim),
         }
@@ -721,9 +713,8 @@ impl Update {
             }
             Update::Available {
                 can_download: true, ..
-            } => Some((symbol::DOWNLOAD, "Download", UpdateAct::Download)),
+            } => Some((symbol::DOWNLOAD, "Update", UpdateAct::Install)),
             Update::Available { .. } => Some((symbol::OPEN, "Open", UpdateAct::Open)),
-            Update::Ready { .. } => Some((symbol::SYNC, "Install now", UpdateAct::Install)),
             Update::Failed(_) => Some((symbol::SYNC, "Try again", UpdateAct::TryAgain)),
             Update::Checking | Update::Downloading { .. } | Update::Installing { .. } => None,
         }
@@ -839,19 +830,20 @@ mod tests {
             }),
             two("Downloading 0.7.0", "")
         );
-        let ready = Update::Ready {
-            version: v("0.7.0"),
-        };
         assert_eq!(
-            say(ready.clone()),
-            two("0.7.0 is ready", "Or it installs when you close Finder")
+            say(Update::Installing {
+                version: v("0.7.0")
+            }),
+            two(
+                "Installing 0.7.0",
+                "Finder closes and opens again by itself"
+            )
         );
         let failed = Update::Failed(v("No network"));
         assert_eq!(say(failed.clone()), two("That didn't work", "No network"));
         let act = |u: &Update| u.button().map(|b| (b.1, b.2));
         assert_eq!(act(&Update::Latest), Some(("Check now", UpdateAct::Check)));
-        assert_eq!(act(&up), Some(("Download", UpdateAct::Download)));
-        assert_eq!(act(&ready), Some(("Install now", UpdateAct::Install)));
+        assert_eq!(act(&up), Some(("Update", UpdateAct::Install)));
         assert_eq!(act(&failed), Some(("Try again", UpdateAct::TryAgain)));
         assert_eq!(act(&Update::Checking), None);
     }

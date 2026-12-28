@@ -354,10 +354,7 @@ impl App {
             (Some(r), _, update::Stage::Installing) => kit::Update::Installing {
                 version: version(r),
             },
-            (Some(r), _, update::Stage::Ready(_)) => kit::Update::Ready {
-                version: version(r),
-            },
-            (Some(_), _, update::Stage::Failed(e)) => kit::Update::Failed(e),
+            (Some(r), _, update::Stage::Failed(e)) if r.installable(from) => kit::Update::Failed(e),
             (_, Looking::Now, _) => kit::Update::Checking,
             (Some(r), _, _) => kit::Update::Available {
                 version: version(r),
@@ -387,14 +384,15 @@ impl App {
         };
         let news = self.news.clone();
         match (act, news) {
-            (kit::UpdateAct::Download | kit::UpdateAct::TryAgain, Some(r)) => {
-                update::fetch_setup(r, wake());
+            (kit::UpdateAct::Install | kit::UpdateAct::TryAgain, Some(r))
+                if r.installable(from) =>
+            {
+                update::install(r, wake());
             }
             (kit::UpdateAct::Check | kit::UpdateAct::TryAgain, _) => {
                 self.looking = Looking::Now;
                 update::check(from, early, true, wake());
             }
-            (kit::UpdateAct::Install, _) => update::install(wake()),
             (kit::UpdateAct::Open, Some(r)) => update::open_page(from, &r.version),
             _ => {}
         }

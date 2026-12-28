@@ -46,8 +46,6 @@ pub enum Stage {
     Idle,
     /// The share downloaded so far.
     Getting(f32),
-    /// The setup is downloaded and checked; it starts when asked to, or when this program is closed.
-    Ready(PathBuf),
     /// The setup has started; it closes this program, installs and starts the new version.
     Installing,
     Failed(String),
@@ -58,8 +56,9 @@ pub fn stage() -> Stage {
     STAGE.lock().clone()
 }
 
-/// Downloads the release's setup and checks it, out of the way of the window.
-pub fn fetch_setup(r: Release, wake: impl Fn() + Send + 'static) {
+/// Downloads the release's setup, checks it and starts it, out of the way of the window. The setup closes this
+/// program, installs and starts the new version.
+pub fn install(r: Release, wake: impl Fn() + Send + 'static) {
     {
         let mut s = STAGE.lock();
         if matches!(*s, Stage::Getting(_) | Stage::Installing) {
@@ -69,37 +68,14 @@ pub fn fetch_setup(r: Release, wake: impl Fn() + Send + 'static) {
     }
     wake();
     std::thread::spawn(move || {
-        *STAGE.lock() = match fetch(&r, &wake) {
-            Ok(file) => {
-                *READY.lock() = Some((file.clone(), r.sha256.unwrap_or_default()));
-                Stage::Ready(file)
-            }
+        let started =
+            fetch(&r, &wake).and_then(|file| start(&file, r.sha256.as_deref().unwrap_or_default()));
+        *STAGE.lock() = match started {
+            Ok(()) => Stage::Installing,
             Err(e) => Stage::Failed(e),
         };
         wake();
     });
-}
-
-/// The downloaded setup and its checksum, for when it is started.
-static READY: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
-
-/// Starts the setup that was downloaded; it closes this program, installs and starts the new version.
-pub fn install(wake: impl Fn() + Send + 'static) {
-    let Some((file, sum)) = READY.lock().take() else {
-        return;
-    };
-    *STAGE.lock() = match start(&file, &sum) {
-        Ok(()) => Stage::Installing,
-        Err(e) => Stage::Failed(e),
-    };
-    wake();
-}
-
-/// When this program is closed with a setup waiting, the setup is started.
-pub fn install_on_close() {
-    if let Some((file, sum)) = READY.lock().take() {
-        let _ = start(&file, &sum);
-    }
 }
 
 fn fetch(r: &Release, wake: &impl Fn()) -> Result<PathBuf, String> {
